@@ -1,7 +1,7 @@
 {
   "name": "koishi-plugin-maimaidx",
   "description": "基于 Koishi 框架的街机音游 舞萌DX 查分插件",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "main": "lib/index.js",
   "typings": "lib/index.d.ts",
   "files": [
