@@ -4,6 +4,9 @@ import { MaimaiClient, DivingFishProvider, LXNSProvider, WechatProvider, plate_t
 import { applyBaseCommands } from './commands/mai-base'
 import { applyScoreCommands } from './commands/mai-score'
 import { applySearchCommands } from './commands/mai-search'
+import { applyGuessCommands } from './commands/mai-guess'
+import { applyTableCommands } from './commands/mai-table'
+import { applyAliasCommands } from './commands/mai-alias'
 import { Renderer } from './renderer'
 import { Fetcher } from './fetcher'
 
@@ -19,52 +22,74 @@ export const inject = {
 declare module 'koishi' {
   interface Tables {
     maimaidx_bind: MaimaidxBind
+    maimaidx_guess_switch: MaimaidxGuessSwitch
+    maimaidx_alias_switch: MaimaidxAliasSwitch
   }
 }
 
 export interface MaimaidxBind {
-  id: string // Format: `${platform}:${userId}`
+  id: string
   source: 'diving_fish' | 'lxns' | 'wechat'
   credentials?: string
 }
 
+export interface MaimaidxGuessSwitch {
+  groupId: string
+  enabled: boolean
+}
+
+export interface MaimaidxAliasSwitch {
+  groupId: string
+  enabled: boolean
+}
+
 export function apply(ctx: Context, config: Config) {
-  // 注入环境修复：修复 maimai.js 内部长期未更新的 b35/b15 版本分界限
-  // 目前新服已步入 PRiSM，B15 应仅为 PRiSM (25000) 之后的曲目。
-  //由于 maimai.js 中写死了以 "辉" 作为判断界限，我们运行时动态覆盖其映射关系
+  // 修复 maimai.js 版本分界
   if (plate_to_version && Version) {
     plate_to_version['辉'] = Version.MAIMAI_DX_PRISM || 25000
-    // 同时也修正关联的日服版（这不影响国服判断，但是防患于未然）
-    const { plate_to_version_jp } = require('maimai.js')
-    if (plate_to_version_jp) plate_to_version_jp['辉'] = Version.MAIMAI_DX_PRISM || 25000
+    try {
+      const { plate_to_version_jp } = require('maimai.js')
+      if (plate_to_version_jp) plate_to_version_jp['辉'] = Version.MAIMAI_DX_PRISM || 25000
+    } catch {}
   }
 
-  // 注入数据表
+  // 数据表
   ctx.model.extend('maimaidx_bind', {
     id: 'string',
     source: 'string',
     credentials: 'text'
   }, { primary: 'id' })
 
-  // Initialize Maimai.js Components
+  ctx.model.extend('maimaidx_guess_switch', {
+    groupId: 'string',
+    enabled: 'boolean'
+  }, { primary: 'groupId' })
+
+  ctx.model.extend('maimaidx_alias_switch', {
+    groupId: 'string',
+    enabled: 'boolean'
+  }, { primary: 'groupId' })
+
+  // 初始化组件
   const client = new MaimaiClient()
   const dfProvider = new DivingFishProvider(config.dfToken)
   const lxnsProvider = new LXNSProvider(config.lxnsToken)
-  const wechatProvider = new WechatProvider() // Token can be passed in credentials
-  
+  const wechatProvider = new WechatProvider()
+
   const renderer = new Renderer(ctx, config)
   const fetcher = new Fetcher(client, dfProvider, lxnsProvider, wechatProvider, config, ctx)
 
-  // Register commands
+  // 注册所有命令模块
   applyBaseCommands(ctx, config, client, renderer, fetcher)
   applyScoreCommands(ctx, config, client, renderer, fetcher)
-  applySearchCommands(ctx, config, client, renderer)
-  
+  applySearchCommands(ctx, config, client, renderer, fetcher)
+  applyGuessCommands(ctx, config, client, renderer)
+  applyTableCommands(ctx, config, client, renderer, fetcher)
+  applyAliasCommands(ctx, config, client, renderer)
+
   ctx.on('ready', async () => {
     ctx.logger('maimaidx').info('maimaidx 插件已加载。正在后台初始化必要数据...')
     try {
-      // 预加载基础曲目数据
-      // 预加载基础曲目数据 (连带曲线拟合数据，否则铺面详情没有拟合分数)
       await client.songs(UNSET, UNSET, dfProvider)
       ctx.logger('maimaidx').info('maimai 曲目与拟合数据预加载完成！')
     } catch (e) {

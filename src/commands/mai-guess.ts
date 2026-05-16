@@ -1,0 +1,189 @@
+import { Context, Session } from 'koishi'
+import { Config } from '../config'
+import { MaimaiClient, Song } from 'maimai.js'
+import { Renderer } from '../renderer'
+import { sendMaimaiOutput } from '../utils/qq'
+
+interface GuessSession {
+  song: Song
+  startTime: number
+  hints: number
+  coverRevealed: boolean
+}
+
+// 内存中的猜歌状态
+const guessSessions = new Map<string, GuessSession>()
+// 群猜歌开关（内存缓存，持久化在数据库）
+const guessEnabled = new Map<string, boolean>()
+
+export function applyGuessCommands(ctx: Context, config: Config, client: MaimaiClient, renderer: Renderer) {
+  // 猜歌开关
+  ctx.command('maimai.guessSwitch <action:string>', '开启/关闭本群猜歌功能', { authority: 2 })
+    .alias('猜歌开关')
+    .action(async ({ session }, action) => {
+      if (!session || !session.guildId) return '此命令仅在群聊中可用'
+      const key = `${session.platform}:${session.guildId}`
+
+      if (action === '开启' || action === 'on') {
+        guessEnabled.set(key, true)
+        await ctx.database.upsert('maimaidx_guess_switch', [{ groupId: key, enabled: true }])
+        return '本群猜歌功能已开启'
+      } else if (action === '关闭' || action === 'off') {
+        guessEnabled.set(key, false)
+        await ctx.database.upsert('maimaidx_guess_switch', [{ groupId: key, enabled: false }])
+        return '本群猜歌功能已关闭'
+      }
+      return '请输入：猜歌开关 开启/关闭'
+    })
+
+  // 猜歌
+  ctx.command('maimai.guess', '开始猜歌游戏')
+    .alias('猜歌')
+    .action(async ({ session }) => {
+      if (!session || !session.guildId) return '此命令仅在群聊中可用'
+      const key = `${session.platform}:${session.guildId}`
+
+      // 检查开关
+      if (!guessEnabled.has(key)) {
+        const dbResult = await ctx.database.get('maimaidx_guess_switch', key)
+        guessEnabled.set(key, dbResult?.[0]?.enabled ?? true)
+      }
+      if (!guessEnabled.get(key)) return '本群猜歌功能已关闭，请管理员使用「猜歌开关 开启」开启'
+
+      // 检查是否已有进行中的猜歌
+      if (guessSessions.has(key)) return '当前已有猜歌进行中，请先回答或使用「不猜了」放弃'
+
+      try {
+        const songs = await client.songs()
+        const allSongs = await songs.get_all()
+        if (!allSongs || allSongs.length === 0) return '歌曲数据未加载'
+
+        const song = allSongs[Math.floor(Math.random() * allSongs.length)]
+        guessSessions.set(key, { song, startTime: Date.now(), hints: 0, coverRevealed: false })
+
+        // 给出初始提示
+        const difficulties = song.difficulties.dx.length > 0 ? song.difficulties.dx : song.difficulties.standard
+        const levels = difficulties.map(d => d.level).join('/')
+        const type = song.difficulties.dx.length > 0 ? 'DX' : 'SD'
+
+        const hint = [
+          '猜歌开始！请根据以下信息猜出歌曲名称：',
+          `类型：${type}`,
+          `等级：${levels}`,
+          `BPM：${song.bpm}`,
+          '',
+          `发送歌曲名称作答，发送「提示」获取更多线索，发送「不猜了」放弃`
+        ].join('\n')
+
+        return await sendMaimaiOutput(ctx, session, config, hint, [
+          { text: '提示', command: '/猜歌提示' },
+          { text: '不猜了', command: '/不猜了' }
+        ])
+      } catch (e: any) {
+        return `猜歌启动失败: ${e.message}`
+      }
+    })
+
+  // 猜歌提示
+  ctx.command('maimai.guessHint', '获取猜歌提示')
+    .alias('猜歌提示', '提示')
+    .action(async ({ session }) => {
+      if (!session || !session.guildId) return
+      const key = `${session.platform}:${session.guildId}`
+      const gs = guessSessions.get(key)
+      if (!gs) return '当前没有进行中的猜歌'
+
+      gs.hints++
+      const song = gs.song
+
+      if (gs.hints === 1) {
+        return `提示1 - 曲师：${song.artist}`
+      } else if (gs.hints === 2) {
+        return `提示2 - 分类：${song.genre}`
+      } else if (gs.hints === 3) {
+        return `提示3 - 版本：${song.version}`
+      } else {
+        // 最终提示：显示封面
+        gs.coverRevealed = true
+        const coverUrl = renderer.getCoverUrl(song.id)
+        return `最终提示 - 曲绘已揭示，再猜不出来就放弃吧！\n[CQ:image,file=${coverUrl}]`
+      }
+    })
+
+  // 放弃猜歌
+  ctx.command('maimai.guessGiveup', '放弃当前猜歌')
+    .alias('不猜了', '猜歌放弃')
+    .action(async ({ session }) => {
+      if (!session || !session.guildId) return
+      const key = `${session.platform}:${session.guildId}`
+      const gs = guessSessions.get(key)
+      if (!gs) return '当前没有进行中的猜歌'
+
+      const song = gs.song
+      guessSessions.delete(key)
+      return `猜歌结束！答案是：${song.title} (ID: ${song.id})`
+    })
+
+  // 猜曲绘
+  ctx.command('maimai.guessCover', '开始猜曲绘游戏')
+    .alias('猜曲绘')
+    .action(async ({ session }) => {
+      if (!session || !session.guildId) return '此命令仅在群聊中可用'
+      const key = `${session.platform}:${session.guildId}`
+
+      if (!guessEnabled.has(key)) {
+        const dbResult = await ctx.database.get('maimaidx_guess_switch', key)
+        guessEnabled.set(key, dbResult?.[0]?.enabled ?? true)
+      }
+      if (!guessEnabled.get(key)) return '本群猜歌功能已关闭'
+      if (guessSessions.has(key)) return '当前已有猜歌进行中'
+
+      try {
+        const songs = await client.songs()
+        const allSongs = await songs.get_all()
+        if (!allSongs || allSongs.length === 0) return '歌曲数据未加载'
+
+        const song = allSongs[Math.floor(Math.random() * allSongs.length)]
+        guessSessions.set(key, { song, startTime: Date.now(), hints: 0, coverRevealed: true })
+
+        // 渲染裁剪后的封面
+        const croppedImage = await renderer.renderCroppedCover(song.id)
+
+        return await sendMaimaiOutput(ctx, session, config, croppedImage, [
+          { text: '提示', command: '/猜歌提示' },
+          { text: '不猜了', command: '/不猜了' }
+        ])
+      } catch (e: any) {
+        return `猜曲绘启动失败: ${e.message}`
+      }
+    })
+
+  // 监听群消息，判断猜歌答案
+  ctx.middleware(async (session, next) => {
+    if (!session.guildId) return next()
+    const key = `${session.platform}:${session.guildId}`
+    const gs = guessSessions.get(key)
+    if (!gs) return next()
+
+    // 超时检查
+    if (Date.now() - gs.startTime > config.guessTimeout * 1000) {
+      guessSessions.delete(key)
+      await session.send(`猜歌超时！答案是：${gs.song.title} (ID: ${gs.song.id})`)
+      return
+    }
+
+    const content = session.content?.trim()
+    if (!content) return next()
+
+    // 检查是否是答案
+    const answer = gs.song.title.toLowerCase()
+    if (content.toLowerCase() === answer) {
+      guessSessions.delete(key)
+      const elapsed = ((Date.now() - gs.startTime) / 1000).toFixed(1)
+      await session.send(`恭喜回答正确！答案是：${gs.song.title} (ID: ${gs.song.id})\n用时 ${elapsed} 秒，使用了 ${gs.hints} 次提示`)
+      return
+    }
+
+    return next()
+  })
+}

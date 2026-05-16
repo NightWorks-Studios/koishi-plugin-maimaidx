@@ -14,6 +14,8 @@ export interface Config {
   enableAliasPush: boolean
   enableQQNativeMarkdown: boolean
   enableQQInlineCmd: boolean
+  guessTimeout: number
+  guessCooldown: number
 }
 
 export const Config: Schema<Config> = Schema.intersect([
@@ -39,5 +41,9 @@ export const Config: Schema<Config> = Schema.intersect([
   Schema.object({
     enableQQNativeMarkdown: Schema.boolean().default(false).description('是否使用原生 QQ Markdown 发送卡片（可附带按钮框）'),
     enableQQInlineCmd: Schema.boolean().default(true).description('搭配原生 QQ Markdown 一同发送内联指令交互按钮（Keyboard）'),
-  }).description('QQ 操作增强')
+  }).description('QQ 操作增强'),
+  Schema.object({
+    guessTimeout: Schema.number().default(60).description('猜歌超时时间（秒）'),
+    guessCooldown: Schema.number().default(5).description('猜歌冷却时间（秒）'),
+  }).description('猜歌游戏设置')
 ])
