@@ -9,6 +9,12 @@ export const SONGS_PER_PAGE = 25
 export const diffs = ['Basic', 'Advanced', 'Expert', 'Master', 'Re:Master']
 export const diffColors = ['#22bb5b', '#fb9c2c', '#f64861', '#9e45e2', '#ba67f8']
 
+// 原插件精确颜色 (RGBA → CSS)
+export const bg_color = ['rgba(111,212,61,1)', 'rgba(248,183,9,1)', 'rgba(255,129,141,1)', 'rgba(159,81,220,1)', 'rgba(219,170,255,1)']
+export const t_color = ['#ffffff', '#ffffff', '#ffffff', '#ffffff', 'rgba(138,0,226,1)']
+export const id_color = ['rgba(129,217,85,1)', 'rgba(245,189,21,1)', 'rgba(255,129,141,1)', 'rgba(159,81,220,1)', 'rgba(138,0,226,1)']
+export const text_color = 'rgba(124,129,255,1)'
+
 // 评级列表
 export const scoreRank = ['d', 'c', 'b', 'bb', 'bbb', 'a', 'aa', 'aaa', 's', 's+', 'ss', 'ss+', 'sss', 'sss+']
 export const score_Rank = ['d', 'c', 'b', 'bb', 'bbb', 'a', 'aa', 'aaa', 's', 'sp', 'ss', 'ssp', 'sss', 'sssp']

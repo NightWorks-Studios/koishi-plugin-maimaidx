@@ -8,9 +8,11 @@ import { SONGS_PER_PAGE, diffs } from '../data/constants'
 
 export function applySearchCommands(ctx: Context, config: Config, client: MaimaiClient, renderer: Renderer, fetcher: Fetcher) {
   // 查歌（关键词搜索）
-  ctx.command('maimai.search <keyword:text>', '查歌/search')
-    .example('查歌 17s')
+  ctx.command('maimai.search <keyword:text>', '通过关键词搜索歌曲')
+    .example('查歌 Oshama —— 按曲名关键词搜索')
+    .example('查歌 猫猫 —— 支持别名/部分匹配')
     .alias('查歌', 'search')
+    .usage('输入歌曲名称、别名或关键词进行模糊搜索。单一结果直接显示详情，多结果显示列表。')
     .action(async ({ session }, keyword) => {
       if (!session) return
       if (!keyword) return '请输入需要查询的歌曲名称或别名。'
@@ -48,9 +50,11 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
     })
 
   // ID 查歌
-  ctx.command('maimai.id <id:number>', '通过 ID 查歌')
-    .example('id 1145')
+  ctx.command('maimai.id <id:number>', '通过歌曲 ID 查看详情')
+    .example('id 834 —— 查看ID为834的歌曲详情')
+    .example('id 11451 —— 支持DX谱ID')
     .alias('id')
+    .usage('输入歌曲的数字ID，查看该曲目的完整信息（定数、BPM、曲师、谱师等）。')
     .action(async ({ session }, id) => {
       if (!session) return
       if (!id) return '请输入合法的歌曲 ID。'
@@ -70,9 +74,10 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
     })
 
   // 随机一首
-  ctx.command('maimai.random', '随机一首曲目并查询详情')
+  ctx.command('maimai.random', '从全曲库随机抽取一首并显示详情')
     .example('随歌')
     .alias('随歌', '随机一首歌')
+    .usage('从全部歌曲中随机抽取一首，显示完整曲目信息。如需按条件随机请使用「来个」命令。')
     .action(async ({ session }) => {
       if (!session) return
       try {
@@ -92,9 +97,11 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
     })
 
   // 定数查歌
-  ctx.command('maimai.dsSearch <range:text>', '按定数范围查歌')
+  ctx.command('maimai.dsSearch <range:text>', '按定数或定数范围查找歌曲')
     .alias('定数查歌')
-    .usage('定数查歌 13.9-14.0')
+    .usage('输入单个定数或定数范围（用-连接），列出所有符合条件的谱面。')
+    .example('定数查歌 14 —— 查所有定数为14.0的谱面')
+    .example('定数查歌 13.9-14.1 —— 查定数13.9~14.1的谱面')
     .action(async ({ session }, range) => {
       if (!session || !range) return '请输入定数范围，例如：定数查歌 13.9-14.0 或 定数查歌 14'
       try {
@@ -133,16 +140,22 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
         }
         if (results.length > SONGS_PER_PAGE) msg += `\n...共 ${results.length} 首，仅显示前 ${SONGS_PER_PAGE} 首。`
 
-        return msg
+        return await sendMaimaiOutput(ctx, session, config, msg, [
+          { text: '🔍 ID查歌', command: '/id ' },
+          { text: '🎯 B50', command: '/b50' },
+          { text: '🎲 随机抽歌', command: '/随歌' }
+        ])
       } catch (e: any) {
         return `查询失败: ${e.message}`
       }
     })
 
   // BPM 查歌
-  ctx.command('maimai.bpmSearch <range:text>', '按 BPM 范围查歌')
+  ctx.command('maimai.bpmSearch <range:text>', '按 BPM 或 BPM 范围查找歌曲')
     .alias('bpm查歌', 'BPM查歌')
-    .usage('bpm查歌 200-250')
+    .usage('输入单个BPM或BPM范围（用-连接），列出所有符合条件的歌曲。')
+    .example('bpm查歌 222 —— 查BPM为222的歌曲')
+    .example('bpm查歌 200-250 —— 查BPM在200~250之间的歌曲')
     .action(async ({ session }, range) => {
       if (!session || !range) return '请输入BPM范围，例如：bpm查歌 200-250'
       try {
@@ -168,16 +181,22 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
         }
         if (results.length > SONGS_PER_PAGE) msg += `\n...共 ${results.length} 首，仅显示前 ${SONGS_PER_PAGE} 首。`
 
-        return msg
+        return await sendMaimaiOutput(ctx, session, config, msg, [
+          { text: '🔍 ID查歌', command: '/id ' },
+          { text: '🎵 定数查歌', command: '/定数查歌 ' },
+          { text: '🎯 B50', command: '/b50' }
+        ])
       } catch (e: any) {
         return `查询失败: ${e.message}`
       }
     })
 
   // 曲师查歌
-  ctx.command('maimai.artistSearch <name:text>', '按曲师查歌')
+  ctx.command('maimai.artistSearch <name:text>', '按曲师（作曲者）名称查找歌曲')
     .alias('曲师查歌')
-    .usage('曲师查歌 Camellia')
+    .usage('输入曲师名称（支持部分匹配），列出该曲师的所有歌曲。')
+    .example('曲师查歌 Camellia')
+    .example('曲师查歌 t+pazolite')
     .action(async ({ session }, name) => {
       if (!session || !name) return '请输入曲师名称'
       try {
@@ -192,16 +211,22 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
         }
         if (results.length > SONGS_PER_PAGE) msg += `\n...共 ${results.length} 首，仅显示前 ${SONGS_PER_PAGE} 首。`
 
-        return msg
+        return await sendMaimaiOutput(ctx, session, config, msg, [
+          { text: '🔍 ID查歌', command: '/id ' },
+          { text: '🎵 BPM查歌', command: '/bpm查歌 ' },
+          { text: '🎯 B50', command: '/b50' }
+        ])
       } catch (e: any) {
         return `查询失败: ${e.message}`
       }
     })
 
   // 谱师查歌
-  ctx.command('maimai.charterSearch <name:text>', '按谱师查歌')
+  ctx.command('maimai.charterSearch <name:text>', '按谱师（谱面设计者）名称查找谱面')
     .alias('谱师查歌')
-    .usage('谱师查歌 はっぴー')
+    .usage('输入谱师名称（支持部分匹配），列出该谱师设计的所有谱面。')
+    .example('谱师查歌 はっぴー')
+    .example('谱师查歌 Jack')
     .action(async ({ session }, name) => {
       if (!session || !name) return '请输入谱师名称'
       try {
@@ -228,16 +253,22 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
         }
         if (results.length > SONGS_PER_PAGE) msg += `\n...共 ${results.length} 个，仅显示前 ${SONGS_PER_PAGE} 个。`
 
-        return msg
+        return await sendMaimaiOutput(ctx, session, config, msg, [
+          { text: '🔍 ID查歌', command: '/id ' },
+          { text: '🎵 曲师查歌', command: '/曲师查歌 ' },
+          { text: '🎯 B50', command: '/b50' }
+        ])
       } catch (e: any) {
         return `查询失败: ${e.message}`
       }
     })
 
   // 别名查歌
-  ctx.command('maimai.aliasSearch <alias:text>', '通过别名查歌')
+  ctx.command('maimai.aliasSearch <alias:text>', '通过歌曲别名反查歌曲')
     .alias('别名查歌')
-    .usage('别名查歌 <别名>')
+    .usage('输入一个别名，查找使用该别名的歌曲。单一结果直接显示详情，多结果显示列表。')
+    .example('别名查歌 猫猫舞')
+    .example('别名查歌 大蛇')
     .action(async ({ session }, alias) => {
       if (!session || !alias) return '请输入别名'
       try {
@@ -259,7 +290,11 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
         }
         if (results.length > 10) msg += `\n...共 ${results.length} 首`
 
-        return msg
+        return await sendMaimaiOutput(ctx, session, config, msg, [
+          { text: '🔍 ID查歌', command: '/id ' },
+          { text: '📝 查看别名', command: '/查看别名 ' },
+          { text: '🎯 B50', command: '/b50' }
+        ])
       } catch (e: any) {
         return `查询失败: ${e.message}`
       }

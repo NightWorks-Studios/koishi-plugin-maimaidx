@@ -6,9 +6,11 @@ import { sendMaimaiOutput } from '../utils/qq'
 
 export function applyAliasCommands(ctx: Context, config: Config, client: MaimaiClient, renderer: Renderer) {
   // 查看别名
-  ctx.command('maimai.alias <keyword:text>', '查看歌曲的所有别名')
+  ctx.command('maimai.alias <keyword:text>', '查看指定歌曲的所有已知别名')
     .alias('查看别名', '歌曲别名')
-    .usage('查看别名 <曲目ID或曲名>')
+    .usage('输入曲目ID、曲名或别名，查看该歌曲在社区中的所有已知别名。')
+    .example('查看别名 834')
+    .example('查看别名 Oshama Scramble!')
     .action(async ({ session }, keyword) => {
       if (!session || !keyword) return '请输入曲目ID或曲名'
       try {
@@ -25,7 +27,10 @@ export function applyAliasCommands(ctx: Context, config: Config, client: MaimaiC
           else if (aliasList && aliasList.length > 1) {
             let msg = '找到多首匹配歌曲，请使用ID查询：\n'
             for (const s of aliasList.slice(0, 10)) msg += `${s.id}. ${s.title}\n`
-            return msg.trim()
+            return await sendMaimaiOutput(ctx, session, config, msg.trim(), [
+              { text: '🔍 ID查歌', command: '/id ' },
+              { text: '📝 查看别名', command: '/查看别名 ' }
+            ])
           }
         }
 
@@ -39,8 +44,9 @@ export function applyAliasCommands(ctx: Context, config: Config, client: MaimaiC
         msg += aliases.join('、')
 
         return await sendMaimaiOutput(ctx, session, config, msg, [
-          { text: '查歌', command: `/查歌 ${song.title}` },
-          { text: 'minfo', command: `/minfo ${song.id}` }
+          { text: '📋 查歌详情', command: `/id ${song.id}` },
+          { text: '📝 我的成绩', command: `/minfo ${song.id}` },
+          { text: '🎯 B50', command: '/b50' }
         ])
       } catch (e: any) {
         return `查询别名失败: ${e.message}`
@@ -48,8 +54,11 @@ export function applyAliasCommands(ctx: Context, config: Config, client: MaimaiC
     })
 
   // 别名推送开关
-  ctx.command('maimai.aliasPush <action:string>', '开启/关闭本群别名推送', { authority: 2 })
+  ctx.command('maimai.aliasPush <action:string>', '开启或关闭本群新别名推送通知（管理员）', { authority: 2 })
     .alias('别名推送')
+    .usage('群管理员命令（权限等级2）。开启后，当社区有新别名被添加时会推送到本群。')
+    .example('别名推送 开启')
+    .example('别名推送 关闭')
     .action(async ({ session }, action) => {
       if (!session || !session.guildId) return '此命令仅在群聊中可用'
       const key = `${session.platform}:${session.guildId}`

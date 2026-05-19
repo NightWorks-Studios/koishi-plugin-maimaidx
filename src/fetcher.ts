@@ -30,7 +30,11 @@ export class Fetcher {
         return { provider: this.lxns, identifier: new PlayerIdentifier({ credentials: credentials || this.config.lxnsToken, qq }) }
       case 'diving_fish':
       default:
-        return { provider: this.df, identifier: new PlayerIdentifier({ username: credentials, qq }) }
+        // diving_fish 传 username 时不要再同时传 qq。
+        // 原插件逻辑：提供 username 时会清空 qq，仅按用户名查。
+        return credentials
+          ? { provider: this.df, identifier: new PlayerIdentifier({ username: credentials }) }
+          : { provider: this.df, identifier: new PlayerIdentifier({ qq }) }
     }
   }
 

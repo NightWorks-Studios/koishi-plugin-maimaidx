@@ -81,7 +81,7 @@ export class Renderer {
 
   public async renderSongInfo(song: Song): Promise<any> {
     const html = renderSongInfoHtml(song, this)
-    return await this._screenshot(html, 1200, 1250)
+    return await this._screenshot(html, 1200, 1300)
   }
 
   public async renderMinfo(song: Song, scores: any): Promise<any> {
@@ -91,24 +91,61 @@ export class Renderer {
 
   public async renderTable(entries: any[], level: string): Promise<any> {
     const html = renderTableHtml(entries, level, this, false)
-    // 动态高度：每行5个封面，每个封面约120px高
-    const rows = Math.ceil(entries.length / 5)
-    const height = 200 + rows * 150
-    return await this._screenshot(html, 1200, height)
+    // 精确计算高度: 325 + f*20 + 85*lines (与原插件公式一致)
+    const dsMap = new Map<string, number>()
+    for (const e of entries) {
+      const k = e.ds.toFixed(1)
+      dsMap.set(k, (dsMap.get(k) || 0) + 1)
+    }
+    let lines = 0
+    for (const count of dsMap.values()) {
+      lines += count === 0 ? 1 : Math.ceil(count / 14)
+    }
+    const height = 325 + dsMap.size * 20 + 85 * lines
+    return await this._screenshot(html, 1400, height)
   }
 
   public async renderProgressTable(entries: any[], level: string): Promise<any> {
     const html = renderTableHtml(entries, level, this, true)
-    const rows = Math.ceil(entries.length / 5)
-    const height = 200 + rows * 150
-    return await this._screenshot(html, 1200, height)
+    const dsMap = new Map<string, number>()
+    for (const e of entries) {
+      const k = e.ds.toFixed(1)
+      dsMap.set(k, (dsMap.get(k) || 0) + 1)
+    }
+    let lines = 0
+    for (const count of dsMap.values()) {
+      lines += count === 0 ? 1 : Math.ceil(count / 14)
+    }
+    const height = 325 + dsMap.size * 20 + 85 * lines
+    return await this._screenshot(html, 1400, height)
   }
 
   public async renderTextImage(text: string): Promise<any> {
     const html = renderTextToImageHtml(text, this)
-    const lines = text.split('\n').length
-    const height = Math.max(400, lines * 28 + 100)
-    return await this._screenshot(html, 880, height)
+    const lines = text.split('\n')
+    const fontSize = 24
+    const lineMargin = 4
+    const padding = 10
+    const lineHeight = fontSize + lineMargin
+    const height = lineHeight * lines.length + padding * 2
+
+    // 原插件宽度 = max_width + padding*2，等宽字体中估算：
+    // 半角字符宽约 fontSize*0.6=14.4, 全角约 fontSize*1.2=28.8
+    // 计算每行的列宽（与原插件 coloumWidth 一致）
+    let maxColWidth = 0
+    for (const line of lines) {
+      let w = 0
+      for (const ch of line) {
+        const code = ch.codePointAt(0) || 0
+        w += code > 0x7f ? 2 : 1
+      }
+      maxColWidth = Math.max(maxColWidth, w)
+    }
+    // 等宽字体中每个半角字符宽约 fontSize * 0.6
+    const charWidth = fontSize * 0.6
+    const width = Math.ceil(maxColWidth * charWidth) + padding * 2
+
+    return await this._screenshot(html, Math.max(width, 200), Math.max(height, 50))
   }
 
   public async renderCroppedCover(musicId: number | string): Promise<any> {

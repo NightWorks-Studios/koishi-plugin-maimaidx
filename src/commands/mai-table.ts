@@ -8,9 +8,11 @@ import { diffs, computeRa } from '../data/constants'
 
 export function applyTableCommands(ctx: Context, config: Config, client: MaimaiClient, renderer: Renderer, fetcher: Fetcher) {
   // 定数表
-  ctx.command('maimai.table <level:string>', '查看指定等级的定数表')
+  ctx.command('maimai.table <level:string>', '查看指定等级的全曲定数表（图片）')
     .alias('定数表')
-    .usage('定数表 14+')
+    .usage('生成指定等级所有谱面的定数一览图，按定数从高到低排列。')
+    .example('定数表 14+')
+    .example('定数表 13')
     .action(async ({ session }, level) => {
       if (!session || !level) return '请输入等级，例如：定数表 14+'
       try {
@@ -44,9 +46,11 @@ export function applyTableCommands(ctx: Context, config: Config, client: MaimaiC
     })
 
   // 完成表
-  ctx.command('maimai.progress <level:string>', '查看指定等级的个人完成表')
+  ctx.command('maimai.progress <level:string>', '查看指定等级的个人完成进度表（图片）')
     .alias('完成表')
-    .usage('完成表 14+')
+    .usage('生成指定等级所有谱面的个人完成情况图，标注已达成的成绩。需要先绑定数据源。')
+    .example('完成表 14+')
+    .example('完成表 13')
     .action(async ({ session }, level) => {
       if (!session || !level) return '请输入等级，例如：完成表 14+'
       try {
@@ -83,9 +87,11 @@ export function applyTableCommands(ctx: Context, config: Config, client: MaimaiC
     })
 
   // 牌子进度
-  ctx.command('maimai.plate <plate:text>', '查询牌子进度')
+  ctx.command('maimai.plate <plate:text>', '查询牌子（称号）完成进度')
     .alias('牌子进度')
-    .usage('牌子进度 极将')
+    .usage('查询指定牌子的完成情况，显示已完成/总数以及未完成的曲目列表。\n牌子名称示例：极将、舞舞将、神将、霸者等。')
+    .example('牌子进度 极将')
+    .example('牌子进度 舞舞将')
     .action(async ({ session }, plate) => {
       if (!session || !plate) return '请输入牌子名称，例如：牌子进度 极将'
       try {
@@ -127,9 +133,12 @@ export function applyTableCommands(ctx: Context, config: Config, client: MaimaiC
     })
 
   // 等级进度
-  ctx.command('maimai.levelProgress <args:text>', '查询等级完成进度')
+  ctx.command('maimai.levelProgress <args:text>', '查询指定等级+评级目标的完成进度')
     .alias('等级进度')
-    .usage('等级进度 14+ sss')
+    .usage('查询某等级下所有谱面达到指定评级的进度。\n格式：等级进度 <等级> <目标评级>\n支持的评级：d/c/b/bb/bbb/a/aa/aaa/s/s+/ss/ss+/sss/sss+/fc/fc+/ap/ap+')
+    .example('等级进度 14+ sss —— 查14+全SSS进度')
+    .example('等级进度 13 ap —— 查13级全AP进度')
+    .example('等级进度 14 fc —— 查14级全FC进度')
     .action(async ({ session }, args) => {
       if (!session || !args) return '请输入等级和目标评级，例如：等级进度 14+ sss'
       try {
@@ -205,7 +214,11 @@ export function applyTableCommands(ctx: Context, config: Config, client: MaimaiC
           msg += '\n恭喜！已全部达成！'
         }
 
-        return msg
+        return await sendMaimaiOutput(ctx, session, config, msg, [
+          { text: '📊 定数表', command: `/定数表 ${level}` },
+          { text: '📋 完成表', command: `/完成表 ${level}` },
+          { text: '🎯 B50', command: '/b50' }
+        ])
       } catch (e: any) {
         return `查询等级进度失败: ${e.message}`
       }

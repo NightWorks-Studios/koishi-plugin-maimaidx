@@ -15,7 +15,7 @@ export * from './config'
 export const name = 'maimaidx'
 
 export const inject = {
-  required: ['database', 'puppeteer'],
+  required: ['database', 'puppeteer', 'server'],
   optional: ['server.temp']
 }
 
