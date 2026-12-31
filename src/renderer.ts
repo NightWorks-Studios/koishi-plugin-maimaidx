@@ -4,6 +4,10 @@ import { renderB50Html } from './renderer/b50'
 import { renderSongInfoHtml } from './renderer/info'
 import { renderMinfoHtml } from './renderer/minfo'
 import { renderTableHtml } from './renderer/table'
+import { renderHelpHtml } from './renderer/help'
+import { renderPlateTableHtml, PlateTableData } from './renderer/plate-table'
+import { renderAnalysisHtml } from './renderer/analysis'
+import { renderRankingHtml, RankingRenderData } from './renderer/ranking'
 import { renderTextToImageHtml } from './utils/text-image'
 import { DivingFishPlayer, LXNSPlayer, Player, PlayerBests, Song, DivingFishProvider, LXNSProvider, normalizeSongId } from 'maimai.js'
 import { readFileSync, existsSync, statSync } from 'fs'
@@ -22,7 +26,10 @@ export class Renderer {
   private assetCache: Map<string, string> = new Map()
 
   public hasAsset(relativePath: string): boolean {
-    if (this.assetCache.has(relativePath)) return true
+    if (this.assetCache.has(relativePath)) {
+      const cached = this.assetCache.get(relativePath)!
+      return !cached.startsWith('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=')
+    }
     let basePath = this.config.staticAssetPath
     if (basePath.startsWith('file://')) basePath = fileURLToPath(basePath)
     const fullPath = join(basePath, relativePath)
@@ -42,7 +49,6 @@ export class Renderer {
         if (this.hasAsset(`mai/cover/${_id}.png`)) return this.getAssetUrl(`mai/cover/${_id}.png`)
       }
     }
-    // 本地缺少封面时，若开启 onlineCoverFallback，回退到官方在线曲绘 URL
     if (this.config.onlineCoverFallback !== false && Number.isFinite(rawId) && rawId > 0) {
       const normalizedId = normalizeSongId(rawId)
       return this.config.defaultSource === 'lxns'
@@ -78,23 +84,28 @@ export class Renderer {
   }
 
   public async renderHelp(): Promise<any> {
-    const helpAsset = this.getAssetUrl('maimaidxhelp.png')
-    return h.image(helpAsset)
+    if (this.hasAsset('maimaidxhelp.png')) {
+      return h.image(this.getAssetUrl('maimaidxhelp.png'))
+    }
+    const html = renderHelpHtml(this)
+    return await this._screenshot(html, 1280, 900)
   }
 
-  public async renderB50(player: DivingFishPlayer | LXNSPlayer | Player, bests: PlayerBests): Promise<any> {
-    const html = renderB50Html(player, bests, this)
+  public async renderB50(player: DivingFishPlayer | LXNSPlayer | Player, bests: PlayerBests, variantTitle = 'BEST 50'): Promise<any> {
+    const html = renderB50Html(player, bests, this, variantTitle)
     return await this._screenshot(html, 1400, 1650)
   }
 
   public async renderSongInfo(song: Song): Promise<any> {
     const html = renderSongInfoHtml(song, this)
-    return await this._screenshot(html, 1200, 1300)
+    const width = this.hasAsset('mai/pic/song_bg.png') ? 1200 : 1120
+    return await this._screenshot(html, width, 1000)
   }
 
   public async renderMinfo(song: Song, scores: any): Promise<any> {
     const html = renderMinfoHtml(song, scores, this)
-    return await this._screenshot(html, 1200, 900)
+    const width = this.hasAsset('mai/pic/info_bg.png') ? 1200 : 1120
+    return await this._screenshot(html, width, 760)
   }
 
   public async renderTable(entries: any[], level: string): Promise<any> {
@@ -127,6 +138,21 @@ export class Renderer {
     return await this._screenshot(html, 1400, height)
   }
 
+  public async renderPlateTable(data: PlateTableData): Promise<any> {
+    const html = renderPlateTableHtml(data, this)
+    return await this._screenshot(html, 1360, 800)
+  }
+
+  public async renderAnalysis(player: DivingFishPlayer | LXNSPlayer | Player, bests: PlayerBests): Promise<any> {
+    const html = renderAnalysisHtml(player, bests, this)
+    return await this._screenshot(html, 1200, 920)
+  }
+
+  public async renderRanking(data: RankingRenderData): Promise<any> {
+    const html = renderRankingHtml(data, this)
+    return await this._screenshot(html, 1080, 900)
+  }
+
   public async renderTextImage(text: string): Promise<any> {
     const html = renderTextToImageHtml(text, this)
     const lines = text.split('\n')
@@ -157,8 +183,8 @@ export class Renderer {
     const cropY = Math.floor(Math.random() * 150)
     const html = `
       <!DOCTYPE html><html><head><style>
-        body { margin:0; width:200px; height:200px; overflow:hidden; }
-        img { position:absolute; left:-${cropX}px; top:-${cropY}px; width:400px; height:400px; }
+        body { margin:0; width:200px; height:200px; overflow:hidden; background:#1e2240; }
+        img { position:absolute; left:-${cropX}px; top:-${cropY}px; width:400px; height:400px; object-fit:cover; }
       </style></head>
       <body><img src="${coverUrl}" /></body></html>
     `
@@ -169,7 +195,7 @@ export class Renderer {
     const page = await (this.ctx as any).puppeteer.page()
     try {
       await page.setViewport({ width, height })
-      await page.setContent(html, { waitUntil: 'load' })
+      await page.setContent(html, { waitUntil: 'networkidle0' })
       const buf = await page.screenshot({ type: 'jpeg', fullPage: true, quality: 90 })
       return h.image(buf, 'image/jpeg')
     } finally {

@@ -1,31 +1,91 @@
 import { Context, h } from 'koishi'
 import { Config } from '../config'
-import { MaimaiClient } from 'maimai.js'
+import { MaimaiClient, PlayerBests, ScoreExtend, SongType, current_version } from 'maimai.js'
 import { Renderer } from '../renderer'
 import { Fetcher, formatMaimaiError } from '../fetcher'
 import { sendMaimaiOutput } from '../utils/qq'
-import { computeScoreFromDsAndAchv, diffs } from '../data/constants'
+import { computeScoreFromDsAndAchv, diffs, getFcRank } from '../data/constants'
 import { findSongByKeyword, getPrimaryDifficulties } from '../utils/song-lookup'
 
-function parseB50Target(keyword?: string): { targetQQ?: number; targetUsername?: string } {
+export type B50Variant = 'ap50' | 'fc50' | 'dx50' | 'achv50'
+
+export function parseB50Target(keyword?: string): { targetQQ?: number; targetUsername?: string } {
   if (!keyword) return {}
   const trimmed = keyword.trim()
   if (!trimmed) return {}
 
-  // 支持 @mention (<at id="123456"/>)
   const elements = h.parse(trimmed)
   const atEl = elements.find(el => el.type === 'at' && el.attrs?.id)
   if (atEl && /^\d+$/.test(String(atEl.attrs.id))) {
     return { targetQQ: Number(atEl.attrs.id) }
   }
 
-  // 纯数字按 QQ 号处理
   if (/^\d+$/.test(trimmed)) {
     return { targetQQ: Number(trimmed) }
   }
 
-  // 其余字符串按水鱼用户名查询
   return { targetUsername: trimmed }
+}
+
+/**
+ * 从全量成绩中构建分表 B50（AP50 / FC50 / DX50 / 达成率50）
+ */
+export async function buildVariantBests(
+  client: MaimaiClient,
+  allScores: ScoreExtend[],
+  variant: B50Variant
+): Promise<PlayerBests> {
+  const songsClient = await client.songs()
+  const allSongs = await songsClient.get_all()
+  const versionMap = new Map<number, number>()
+  for (const s of allSongs) {
+    versionMap.set(s.id, s.version)
+  }
+
+  let filtered = allScores.filter(s => s.type !== SongType.UTAGE)
+
+  if (variant === 'ap50') {
+    filtered = filtered.filter(s => getFcRank(s.fc) >= 2)
+  } else if (variant === 'fc50') {
+    filtered = filtered.filter(s => getFcRank(s.fc) >= 0)
+  }
+
+  const comparator = (a: ScoreExtend, b: ScoreExtend) => {
+    if (variant === 'dx50') {
+      const pctA = a.level_dx_score ? (a.dx_score || 0) / a.level_dx_score : 0
+      const pctB = b.level_dx_score ? (b.dx_score || 0) / b.level_dx_score : 0
+      return pctB - pctA || (b.dx_rating || 0) - (a.dx_rating || 0)
+    }
+    if (variant === 'achv50') {
+      return (b.achievements || 0) - (a.achievements || 0) || (b.dx_rating || 0) - (a.dx_rating || 0)
+    }
+    return (b.dx_rating || 0) - (a.dx_rating || 0) || (b.achievements || 0) - (a.achievements || 0)
+  }
+
+  const b35Pool: ScoreExtend[] = []
+  const b15Pool: ScoreExtend[] = []
+
+  for (const s of filtered) {
+    const ver = versionMap.get(s.id) ?? 0
+    if (ver >= current_version) b15Pool.push(s)
+    else b35Pool.push(s)
+  }
+
+  b35Pool.sort(comparator)
+  b15Pool.sort(comparator)
+
+  const scores_b35 = b35Pool.slice(0, 35)
+  const scores_b15 = b15Pool.slice(0, 15)
+  const rating_b35 = scores_b35.reduce((acc, s) => acc + (s.dx_rating || 0), 0)
+  const rating_b15 = scores_b15.reduce((acc, s) => acc + (s.dx_rating || 0), 0)
+
+  return {
+    rating: rating_b35 + rating_b15,
+    rating_b35,
+    rating_b15,
+    scores_b35,
+    scores_b15,
+  } as PlayerBests
 }
 
 export function applyScoreCommands(ctx: Context, config: Config, client: MaimaiClient, renderer: Renderer, fetcher: Fetcher) {
@@ -41,15 +101,72 @@ export function applyScoreCommands(ctx: Context, config: Config, client: MaimaiC
       try {
         const { targetQQ, targetUsername } = parseB50Target(keyword)
         const { player, bests } = await fetcher.getBests(session, targetQQ, targetUsername)
-        const imageNode = await renderer.renderB50(player, bests)
+        const imageNode = await renderer.renderB50(player, bests, 'BEST 50')
         return await sendMaimaiOutput(ctx, session, config, imageNode, [
+          { text: '📊 底力分析', command: '/底力分析' },
+          { text: '✨ AP50', command: '/ap50' },
           { text: '🎲 随机抽歌', command: '/随歌' },
-          { text: '🔍 查歌', command: '/查歌 ' },
-          { text: '📊 今日运势', command: '/今日mai' },
           { text: '🏆 我的排名', command: '/我的排名' }
         ])
       } catch (e: unknown) {
         return `查询失败：${formatMaimaiError(e)}`
+      }
+    })
+
+  // 分表 B50 系列：ap50 / fc50 / dx50 / 达成率50
+  const variants: Array<{ cmd: string; aliases: string[]; variant: B50Variant; title: string; desc: string }> = [
+    { cmd: 'maimai.ap50', aliases: ['ap50', 'AP50'], variant: 'ap50', title: 'AP 50', desc: '查询仅含 AP/AP+ 成绩的 Best 50' },
+    { cmd: 'maimai.fc50', aliases: ['fc50', 'FC50'], variant: 'fc50', title: 'FC 50', desc: '查询仅含 FC 及以上成绩的 Best 50' },
+    { cmd: 'maimai.dx50', aliases: ['dx50', 'DX50', 'dx分50'], variant: 'dx50', title: 'DX SCORE 50', desc: '按 DX 分数达成占比排序的 Top 50' },
+    { cmd: 'maimai.achv50', aliases: ['achv50', '达成率50', '锁分50'], variant: 'achv50', title: 'ACHIEVEMENT 50', desc: '按单曲达成率降序排序的 Top 50' },
+  ]
+
+  for (const v of variants) {
+    ctx.command(`${v.cmd} [keyword:text]`, v.desc)
+      .alias(...v.aliases)
+      .action(async ({ session }, keyword) => {
+        if (!session) return
+        try {
+          const { targetQQ, targetUsername } = parseB50Target(keyword)
+          const [{ player }, scoresObj] = await Promise.all([
+            fetcher.getBests(session, targetQQ, targetUsername),
+            fetcher.getScores(session, targetQQ),
+          ])
+          const allScores = (scoresObj as any).scores || []
+          const variantBests = await buildVariantBests(client, allScores, v.variant)
+          if (variantBests.scores_b35.length === 0 && variantBests.scores_b15.length === 0) {
+            return `您暂无符合 ${v.title} 条件的成绩记录。`
+          }
+          const imageNode = await renderer.renderB50(player, variantBests, v.title)
+          return await sendMaimaiOutput(ctx, session, config, imageNode, [
+            { text: '🎯 标准 B50', command: '/b50' },
+            { text: '📊 底力分析', command: '/底力分析' },
+          ])
+        } catch (e: unknown) {
+          return `查询 ${v.title} 失败：${formatMaimaiError(e)}`
+        }
+      })
+  }
+
+  // 底力分析
+  ctx.command('maimai.analysis [keyword:text]', '分析个人 B50 定数分布、评级构成与推分地板线')
+    .alias('底力分析', 'b50分析', '分析')
+    .usage('根据玩家的 Best 50 数据生成定数分布柱状图、评级占比与推分地板线建议。')
+    .example('底力分析')
+    .example('底力分析 12345678')
+    .action(async ({ session }, keyword) => {
+      if (!session) return
+      try {
+        const { targetQQ, targetUsername } = parseB50Target(keyword)
+        const { player, bests } = await fetcher.getBests(session, targetQQ, targetUsername)
+        const imageNode = await renderer.renderAnalysis(player, bests)
+        return await sendMaimaiOutput(ctx, session, config, imageNode, [
+          { text: '🎯 标准 B50', command: '/b50' },
+          { text: '✨ AP50', command: '/ap50' },
+          { text: '🏆 我的排名', command: '/我的排名' }
+        ])
+      } catch (e: unknown) {
+        return `生成底力分析失败：${formatMaimaiError(e)}`
       }
     })
 

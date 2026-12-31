@@ -339,13 +339,18 @@ export function applyBaseCommands(ctx: Context, config: Config, client: MaimaiCl
 
         if (start >= rankData.length) return `没有第 ${pageNum} 页的数据。`
 
-        let msg = `maimai DX Rating 排行榜 (第 ${pageNum}/${totalPages} 页)\n${'='.repeat(40)}\n`
-        for (let i = start; i < end; i++) {
-          const r = rankData[i]
-          msg += `${i + 1}. ${r.username} - ${r.ra}\n`
-        }
+        const bound = await fetcher.getBoundPlayer(session)
+        const highlightUsername = bound?.source === 'diving_fish' && bound.authType !== 'import_token' ? bound.credentials : undefined
+        const imageNode = await renderer.renderRanking({
+          entries: rankData.slice(start, end),
+          page: pageNum,
+          totalPages,
+          startRank: start + 1,
+          totalPlayers: rankData.length,
+          highlightUsername,
+        })
 
-        return await sendMaimaiOutput(ctx, session, config, msg, [
+        return await sendMaimaiOutput(ctx, session, config, imageNode, [
           ...(pageNum > 1 ? [{ text: '上一页', command: `/查看排名 ${pageNum - 1}` }] : []),
           ...(pageNum < totalPages ? [{ text: '下一页', command: `/查看排名 ${pageNum + 1}` }] : []),
           { text: '我的排名', command: '/我的排名' }

@@ -16,6 +16,7 @@ interface GuessSession {
 
 const guessSessions = new Map<string, GuessSession>()
 const guessEnabled = new Map<string, boolean>()
+const guessLastEnd = new Map<string, number>()
 
 export function applyGuessCommands(ctx: Context, config: Config, client: MaimaiClient, renderer: Renderer) {
   // 猜歌开关
@@ -55,6 +56,9 @@ export function applyGuessCommands(ctx: Context, config: Config, client: MaimaiC
       }
       if (!guessEnabled.get(key)) return '本群猜歌功能已关闭，请管理员使用「猜歌开关 开启」开启'
       if (guessSessions.has(key)) return '当前已有猜歌进行中，请先回答或使用「不猜了」放弃'
+      const lastEnd = guessLastEnd.get(key) || 0
+      const remainCd = Math.ceil((lastEnd + config.guessCooldown * 1000 - Date.now()) / 1000)
+      if (config.guessCooldown > 0 && remainCd > 0) return `猜歌冷却中，请等待 ${remainCd} 秒后再试。`
 
       try {
         const songs = await client.songs()
@@ -139,7 +143,7 @@ export function applyGuessCommands(ctx: Context, config: Config, client: MaimaiC
       if (!gs) return '当前没有进行中的猜歌'
 
       const song = gs.song
-      guessSessions.delete(key)
+      guessSessions.delete(key); guessLastEnd.set(key, Date.now())
       const imageNode = await renderer.renderSongInfo(song)
       return await sendMaimaiOutput(ctx, session, config, imageNode, [
         { text: '🎵 再来猜歌', command: '/猜歌' },
@@ -163,6 +167,9 @@ export function applyGuessCommands(ctx: Context, config: Config, client: MaimaiC
       }
       if (!guessEnabled.get(key)) return '本群猜歌功能已关闭'
       if (guessSessions.has(key)) return '当前已有猜歌进行中'
+      const lastEnd = guessLastEnd.get(key) || 0
+      const remainCd = Math.ceil((lastEnd + config.guessCooldown * 1000 - Date.now()) / 1000)
+      if (config.guessCooldown > 0 && remainCd > 0) return `猜歌冷却中，请等待 ${remainCd} 秒后再试。`
 
       try {
         const songs = await client.songs()
@@ -192,7 +199,7 @@ export function applyGuessCommands(ctx: Context, config: Config, client: MaimaiC
 
     if (Date.now() - gs.startTime > config.guessTimeout * 1000) {
       const song = gs.song
-      guessSessions.delete(key)
+      guessSessions.delete(key); guessLastEnd.set(key, Date.now())
       const imageNode = await renderer.renderSongInfo(song)
       await sendMaimaiOutput(ctx, session, config, imageNode, [
         { text: '🎵 再来猜歌', command: '/猜歌' },
@@ -211,7 +218,7 @@ export function applyGuessCommands(ctx: Context, config: Config, client: MaimaiC
     if (isTitleMatch || isAliasMatch) {
       const song = gs.song
       const elapsed = ((Date.now() - gs.startTime) / 1000).toFixed(1)
-      guessSessions.delete(key)
+      guessSessions.delete(key); guessLastEnd.set(key, Date.now())
       await session.send(`恭喜回答正确！用时 ${elapsed} 秒，使用了 ${gs.hints} 次提示`)
       const imageNode = await renderer.renderSongInfo(song)
       await sendMaimaiOutput(ctx, session, config, imageNode, [

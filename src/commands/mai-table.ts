@@ -5,6 +5,7 @@ import { Renderer } from '../renderer'
 import { Fetcher, formatMaimaiError } from '../fetcher'
 import { sendMaimaiOutput } from '../utils/qq'
 import { diffs, getFcRank } from '../data/constants'
+import type { PlateTableItem } from '../renderer/plate-table'
 
 export function applyTableCommands(ctx: Context, config: Config, client: MaimaiClient, renderer: Renderer, fetcher: Fetcher) {
   // 定数表
@@ -65,7 +66,6 @@ export function applyTableCommands(ctx: Context, config: Config, client: MaimaiC
           ] as const) {
             for (let i = 0; i < dList.length; i++) {
               if (dList[i].level === level) {
-                // 传入 songType 避免同一首曲目的 SD/DX 成绩串扰
                 const songScores = scores.by_song(song.id, songType, i)
                 const score = songScores?.[0]
                 entries.push({ song, diffIndex: i, ds: dList[i].level_value, type, score })
@@ -88,7 +88,7 @@ export function applyTableCommands(ctx: Context, config: Config, client: MaimaiC
       }
     })
 
-  // 牌子进度
+  // 牌子进度（文字清单）
   ctx.command('maimai.plate <plate:text>', '查询牌子（称号）完成进度')
     .alias('牌子进度')
     .usage('查询指定牌子的完成情况，显示已完成/总数以及未完成的曲目列表。\n牌子名称示例：极将、舞舞将、神将、霸者等。')
@@ -125,11 +125,73 @@ export function applyTableCommands(ctx: Context, config: Config, client: MaimaiC
         }
 
         return await sendMaimaiOutput(ctx, session, config, msg, [
+          { text: '🖼️ 牌子完成表', command: `/牌子完成表 ${plateStr}` },
           { text: '查询 B50', command: '/b50' },
           { text: '定数表', command: '/定数表 ' }
         ])
       } catch (e: unknown) {
         return `查询牌子进度失败：${formatMaimaiError(e)}`
+      }
+    })
+
+  // 牌子完成表（图片）
+  ctx.command('maimai.plateTable <plate:text>', '生成指定牌子的视觉完成表（图片）')
+    .alias('牌子完成表', '牌子表')
+    .usage('生成指定牌子的视觉完成进度表图片，按等级分组展示已完成与未完成曲目。')
+    .example('牌子完成表 极将')
+    .example('牌子完成表 舞舞将')
+    .action(async ({ session }, plate) => {
+      if (!session || !plate) return '请输入牌子名称，例如：牌子完成表 极将'
+      try {
+        const plateStr = plate.trim()
+        const plateData = await fetcher.getPlates(session, plateStr)
+        if (!plateData) return '查询牌子进度失败，请检查牌子名称是否正确。'
+
+        const [all, cleared] = await Promise.all([
+          plateData.get_all(),
+          plateData.get_cleared(),
+        ])
+        const clearedIds = new Set<number>((cleared || []).map((c: any) => c.song?.id).filter((id: any) => typeof id === 'number'))
+
+        const items: PlateTableItem[] = []
+        for (const entry of all || []) {
+          const song: Song | undefined = entry.song
+          if (!song) continue
+          const levels: number[] = Array.isArray(entry.levels) && entry.levels.length > 0 ? entry.levels : [3]
+          const targetIdx = Math.max(...levels)
+          const isDx = song.difficulties.dx.length > 0
+          const dList = isDx ? song.difficulties.dx : song.difficulties.standard
+          const diff = dList[targetIdx] || dList[dList.length - 1]
+          if (!diff) continue
+          const bestScore = Array.isArray(entry.scores)
+            ? entry.scores.find((s: any) => s.level_index === targetIdx) || entry.scores[0]
+            : undefined
+
+          items.push({
+            song,
+            levelIndex: targetIdx,
+            level: diff.level,
+            ds: diff.level_value,
+            type: isDx ? 'DX' : 'SD',
+            cleared: clearedIds.has(song.id),
+            score: bestScore,
+          })
+        }
+
+        if (items.length === 0) return `未找到「${plateStr}」对应的牌子曲目。`
+
+        const imageNode = await renderer.renderPlateTable({
+          plateName: plateStr,
+          clearedCount: cleared?.length || 0,
+          totalCount: all?.length || items.length,
+          items,
+        })
+        return await sendMaimaiOutput(ctx, session, config, imageNode, [
+          { text: '📝 牌子进度文字', command: `/牌子进度 ${plateStr}` },
+          { text: '🎯 B50', command: '/b50' }
+        ])
+      } catch (e: unknown) {
+        return `生成牌子完成表失败：${formatMaimaiError(e)}`
       }
     })
 
@@ -149,7 +211,6 @@ export function applyTableCommands(ctx: Context, config: Config, client: MaimaiC
         const level = parts[0]
         const targetRate = parts[1].toLowerCase()
 
-        // 修复原代码评级阈值偏移一档的 bug：S=97, S+=98, SS=99, SS+=99.5, SSS=100, SSS+=100.5
         const rateToAchv: Record<string, number> = {
           'd': 0, 'c': 50, 'b': 60, 'bb': 70, 'bbb': 75,
           'a': 80, 'aa': 90, 'aaa': 94,
@@ -185,7 +246,6 @@ export function applyTableCommands(ctx: Context, config: Config, client: MaimaiC
               let cleared = false
               if (score) {
                 if (isFcType) {
-                  // 使用 getFcRank 兼容 maimai.js 2.0 数值枚举 FCType (APP=0..FC=3)
                   cleared = getFcRank(score.fc) >= targetFcRank
                 } else {
                   cleared = (score.achievements || 0) >= targetAchv
