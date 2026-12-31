@@ -87,15 +87,27 @@ export function renderTableHtml(entries: TableEntry[], level: string, renderer: 
 
     let statsHtml = ''
     if (showProgress && stats) {
-      const ratingBgUrl = renderer.getAssetUrl('mai/pic/rating_bg.png')
-      const statKeys = ['clear', 's', 'sp', 'ss', 'ssp', 'sss', 'sssp', 'fc', 'fcp', 'ap', 'app', 'fs', 'fsp', 'fsd', 'fsdp']
-      let statCells = ''
-      statKeys.forEach((k, i) => {
-        const sx = 224 + (i % 8) * 64
-        const sy = 22 + Math.floor(i / 8) * 56
-        statCells += `<div data-stat="${k}" style="position:absolute;left:${sx}px;top:${sy}px;width:60px;height:30px;display:flex;align-items:center;justify-content:center;font-family:Torus;font-size:20px;color:${text_color};text-shadow:2px 2px 0 #fff,-2px -2px 0 #fff,2px -2px 0 #fff,-2px 2px 0 #fff;">${stats[k] || 0}</div>`
-      })
-      statsHtml = `<div style="position:absolute;left:600px;top:25px;width:750px;height:140px;"><img src="${ratingBgUrl}" style="width:750px;height:140px;" /><div style="position:absolute;left:0;top:0;width:100%;height:100%;">${statCells}</div></div>`
+      const statKeys: Array<[string, string]> = [
+        ['clear', 'CLEAR'], ['s', 'S'], ['sp', 'S+'], ['ss', 'SS'], ['ssp', 'SS+'], ['sss', 'SSS'], ['sssp', 'SSS+'],
+        ['fc', 'FC'], ['fcp', 'FC+'], ['ap', 'AP'], ['app', 'AP+'], ['fs', 'FS'], ['fsp', 'FS+'], ['fsd', 'FSD'], ['fsdp', 'FSD+'],
+      ]
+      if (renderer.hasAsset('mai/pic/rating_bg.png')) {
+        const ratingBgUrl = renderer.getAssetUrl('mai/pic/rating_bg.png')
+        let statCells = ''
+        statKeys.forEach(([k], i) => {
+          const sx = 224 + (i % 8) * 64
+          const sy = 22 + Math.floor(i / 8) * 56
+          statCells += `<div data-stat="${k}" style="position:absolute;left:${sx}px;top:${sy}px;width:60px;height:30px;display:flex;align-items:center;justify-content:center;font-family:Torus;font-size:20px;color:${text_color};text-shadow:2px 2px 0 #fff,-2px -2px 0 #fff,2px -2px 0 #fff,-2px 2px 0 #fff;">${stats[k] || 0}</div>`
+        })
+        statsHtml = `<div style="position:absolute;left:600px;top:25px;width:750px;height:140px;"><img src="${ratingBgUrl}" style="width:750px;height:140px;" /><div style="position:absolute;left:0;top:0;width:100%;height:100%;">${statCells}</div></div>`
+      } else {
+        const pills = statKeys.map(([k, label]) => `
+          <div data-stat="${k}" style="background:rgba(255,255,255,0.88);border:1.5px solid rgba(114,132,240,0.4);border-radius:10px;padding:4px 6px;text-align:center;">
+            <div style="font-family:Torus;font-size:11px;font-weight:800;color:#6c75a8;line-height:1.1;">${label}</div>
+            <div style="font-family:Torus;font-size:20px;font-weight:900;color:${text_color};line-height:1.2;">${stats[k] || 0}</div>
+          </div>`).join('')
+        statsHtml = `<div style="position:absolute;left:760px;top:22px;width:590px;display:grid;grid-template-columns:repeat(8,1fr);gap:6px;padding:10px;border-radius:16px;background:rgba(255,255,255,0.55);backdrop-filter:blur(6px);box-shadow:0 4px 14px rgba(80,95,180,0.14);">${pills}</div>`
+      }
     }
 
     let cellsHtml = ''
