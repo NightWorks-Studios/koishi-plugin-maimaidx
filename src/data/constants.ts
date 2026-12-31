@@ -1,5 +1,7 @@
+import { FCType, FSType, ScoreCoefficient, divingfish_to_version } from 'maimai.js'
+
 /**
- * 从原插件 __init__.py 移植的常量定义
+ * 从原插件 __init__.py 移植的常量定义与 maimai.js 2.0 辅助函数
  */
 
 // 每页显示歌曲数
@@ -56,12 +58,15 @@ export const plate_to_dx_version: Record<string, string> = {
   '宙': 'maimai でらっくす UNiVERSE', '星': 'maimai でらっくす UNiVERSE PLUS',
   '祭': 'maimai でらっくす FESTiVAL', '祝': 'maimai でらっくす FESTiVAL PLUS',
   '双': 'maimai でらっくす BUDDiES', '宴': 'maimai でらっくす BUDDiES PLUS',
-  '镜': 'maimai でらっくす PRiSM', '彩': 'maimai でらっくす PRiSM PLUS'
+  '镜': 'maimai でらっくす PRiSM', '鏡': 'maimai でらっくす PRiSM',
+  '彩': 'maimai でらっくす PRiSM PLUS',
+  '丸': 'maimai でらっくす CiRCLE',
+  '回': 'maimai でらっくす CiRCLE PLUS', '廻': 'maimai でらっくす CiRCLE PLUS',
 }
 
 // 简繁映射
 export const platecn: Record<string, string> = {
-  '晓': '暁', '樱': '櫻', '堇': '菫', '辉': '輝', '华': '華'
+  '晓': '暁', '樱': '櫻', '堇': '菫', '辉': '輝', '华': '華', '镜': '鏡'
 }
 
 // 今日运势列表
@@ -71,29 +76,100 @@ export const wm_list = [
 ]
 
 /**
- * 计算底分 (Rating)
+ * 将 maimai.js 2.0 数值枚举 FCType 或旧字符串规范化为小写键：
+ * 'fc' | 'fcp' | 'ap' | 'app' | ''
+ * 注意：FCType.APP === 0，必须显式判断 !== null && !== undefined。
  */
-export function computeRa(ds: number, achievement: number): number {
-  let baseRa: number
-  if (achievement < 50) baseRa = 7.0
-  else if (achievement < 60) baseRa = 8.0
-  else if (achievement < 70) baseRa = 9.6
-  else if (achievement < 75) baseRa = 11.2
-  else if (achievement < 80) baseRa = 12.0
-  else if (achievement < 90) baseRa = 13.6
-  else if (achievement < 94) baseRa = 15.2
-  else if (achievement < 97) baseRa = 16.8
-  else if (achievement < 98) baseRa = 20.0
-  else if (achievement < 99) baseRa = 20.3
-  else if (achievement < 99.5) baseRa = 20.8
-  else if (achievement < 100) baseRa = 21.1
-  else if (achievement < 100.5) baseRa = 21.6
-  else baseRa = 22.4
-  return Math.floor(ds * (Math.min(100.5, achievement) / 100) * baseRa)
+export function normalizeFcKey(fc: FCType | string | null | undefined): '' | 'fc' | 'fcp' | 'ap' | 'app' {
+  if (fc === null || fc === undefined || fc === '') return ''
+  if (typeof fc === 'number') {
+    switch (fc) {
+      case FCType.APP: return 'app'
+      case FCType.AP: return 'ap'
+      case FCType.FCP: return 'fcp'
+      case FCType.FC: return 'fc'
+      default: return ''
+    }
+  }
+  const s = String(fc).trim().toLowerCase().replace(/\+/g, 'p')
+  if (s === 'app' || s === 'ap' || s === 'fcp' || s === 'fc') return s
+  return ''
 }
 
 /**
- * 计算评价等级
+ * 将 maimai.js 2.0 数值枚举 FSType 或旧字符串规范化为小写键：
+ * 'sync' | 'fs' | 'fsp' | 'fsd' | 'fsdp' | ''
+ * 注意：FSType.SYNC === 0，必须显式判断 !== null && !== undefined。
+ */
+export function normalizeFsKey(fs: FSType | string | null | undefined): '' | 'sync' | 'fs' | 'fsp' | 'fsd' | 'fsdp' {
+  if (fs === null || fs === undefined || fs === '') return ''
+  if (typeof fs === 'number') {
+    switch (fs) {
+      case FSType.SYNC: return 'sync'
+      case FSType.FS: return 'fs'
+      case FSType.FSP: return 'fsp'
+      case FSType.FSD: return 'fsd'
+      case FSType.FSDP: return 'fsdp'
+      default: return ''
+    }
+  }
+  const s = String(fs).trim().toLowerCase().replace(/\+/g, 'p')
+  if (s === 'sync' || s === 'fs' || s === 'fsp') return s
+  if (s === 'fsd' || s === 'fdx') return 'fsd'
+  if (s === 'fsdp' || s === 'fdxp') return 'fsdp'
+  return ''
+}
+
+/**
+ * 将 FC 值转为可比较的阶梯等级：fc=0, fcp=1, ap=2, app=3, 无=-1
+ */
+export function getFcRank(fc: FCType | string | null | undefined): number {
+  const key = normalizeFcKey(fc)
+  if (!key) return -1
+  return ['fc', 'fcp', 'ap', 'app'].indexOf(key)
+}
+
+/**
+ * 将 FS 值转为可比较的阶梯等级：sync=0, fs=1, fsp=2, fsd=3, fsdp=4, 无=-1
+ */
+export function getFsRank(fs: FSType | string | null | undefined): number {
+  const key = normalizeFsKey(fs)
+  if (!key) return -1
+  return ['sync', 'fs', 'fsp', 'fsd', 'fsdp'].indexOf(key)
+}
+
+/**
+ * 将 maimai.js 的数值版本号（如 24000）映射为水鱼版本字符串（如 'maimai でらっくす BUDDiES'）
+ */
+export function getVersionName(version: number | string | undefined): string {
+  if (version === undefined || version === null || version === '') return ''
+  if (typeof version === 'string') return version
+  const entries = Object.entries(divingfish_to_version).sort((a, b) => a[1] - b[1])
+  let matched = ''
+  let bestV = -1
+  for (const [name, v] of entries) {
+    if (v <= version) {
+      if (v > bestV) {
+        bestV = v
+        matched = name
+      }
+    } else {
+      break
+    }
+  }
+  return matched || String(version)
+}
+
+/**
+ * 计算底分 (Rating)，委托给 maimai.js 2.0 ScoreCoefficient（支持 CiRCLE SSS+ AP/AP+ +1 奖励）
+ */
+export function computeRa(ds: number, achievement: number, fc?: FCType | null): number {
+  if (!Number.isFinite(ds) || !Number.isFinite(achievement) || ds <= 0 || achievement < 0) return 0
+  return new ScoreCoefficient(achievement, fc ?? undefined).ra(ds)
+}
+
+/**
+ * 计算评价等级（图标后缀）
  */
 export function computeRate(achievement: number): string {
   if (achievement < 50) return 'D'
@@ -115,22 +191,9 @@ export function computeRate(achievement: number): string {
 /**
  * 计算指定定数和达成率的分数（用于"XX的XX是多少分"命令）
  */
-export function computeScoreFromDsAndAchv(ds: number, achievement: number): number {
-  const b = Math.min(achievement, 100.5)
-  let coef = 0
-  const thresholds: [number, number, number][] = [
-    [10, 20, 0.016], [20, 30, 0.032], [30, 40, 0.048],
-    [40, 50, 0.064], [50, 60, 0.08], [60, 70, 0.096],
-    [70, 75, 0.112], [75, 80, 0.128], [80, 90, 0.136],
-    [90, 94, 0.152], [94, 97, 0.168], [97, 98, 0.2],
-    [98, 99, 0.203], [99, 99.5, 0.208], [99.5, 100, 0.211],
-    [100, 100.5, 0.216]
-  ]
-  if (b >= 100.5 && b <= 101) coef = 0.224
-  else {
-    for (const [low, high, c] of thresholds) {
-      if (b >= low && b < high) { coef = c; break }
-    }
+export function computeScoreFromDsAndAchv(ds: number, achievement: number, fc?: FCType | null): number {
+  if (!Number.isFinite(ds) || !Number.isFinite(achievement) || ds <= 0 || achievement < 0 || achievement > 101) {
+    return 0
   }
-  return Math.floor(ds * b * coef)
+  return computeRa(ds, achievement, fc)
 }

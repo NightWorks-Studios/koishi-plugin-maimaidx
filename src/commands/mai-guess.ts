@@ -1,8 +1,11 @@
-import { Context, Session } from 'koishi'
+import { Context } from 'koishi'
 import { Config } from '../config'
 import { MaimaiClient, Song } from 'maimai.js'
 import { Renderer } from '../renderer'
+import { formatMaimaiError } from '../fetcher'
 import { sendMaimaiOutput } from '../utils/qq'
+import { getVersionName } from '../data/constants'
+import { getPrimaryDifficulties } from '../utils/song-lookup'
 
 interface GuessSession {
   song: Song
@@ -11,9 +14,7 @@ interface GuessSession {
   coverRevealed: boolean
 }
 
-// 内存中的猜歌状态
 const guessSessions = new Map<string, GuessSession>()
-// 群猜歌开关（内存缓存，持久化在数据库）
 const guessEnabled = new Map<string, boolean>()
 
 export function applyGuessCommands(ctx: Context, config: Config, client: MaimaiClient, renderer: Renderer) {
@@ -42,20 +43,17 @@ export function applyGuessCommands(ctx: Context, config: Config, client: MaimaiC
   // 猜歌
   ctx.command('maimai.guess', '开始猜歌游戏（根据信息猜曲名）')
     .alias('猜歌')
-    .usage('随机抽取一首歌曲，给出类型/等级/BPM等初始信息。\n直接发送歌曲名称作答，发送「提示」获取更多线索（曲师→分类→版本→曲绘），发送「不猜了」放弃。')
+    .usage('随机抽取一首歌曲，给出类型/等级/BPM等初始信息。\n直接发送歌曲名称或别名作答，发送「提示」获取更多线索（曲师→分类→版本→曲绘），发送「不猜了」放弃。')
     .example('猜歌')
     .action(async ({ session }) => {
       if (!session || !session.guildId) return '此命令仅在群聊中可用'
       const key = `${session.platform}:${session.guildId}`
 
-      // 检查开关
       if (!guessEnabled.has(key)) {
         const dbResult = await ctx.database.get('maimaidx_guess_switch', key)
         guessEnabled.set(key, dbResult?.[0]?.enabled ?? true)
       }
       if (!guessEnabled.get(key)) return '本群猜歌功能已关闭，请管理员使用「猜歌开关 开启」开启'
-
-      // 检查是否已有进行中的猜歌
       if (guessSessions.has(key)) return '当前已有猜歌进行中，请先回答或使用「不猜了」放弃'
 
       try {
@@ -66,10 +64,8 @@ export function applyGuessCommands(ctx: Context, config: Config, client: MaimaiC
         const song = allSongs[Math.floor(Math.random() * allSongs.length)]
         guessSessions.set(key, { song, startTime: Date.now(), hints: 0, coverRevealed: false })
 
-        // 给出初始提示
-        const difficulties = song.difficulties.dx.length > 0 ? song.difficulties.dx : song.difficulties.standard
+        const { label: type, list: difficulties } = getPrimaryDifficulties(song)
         const levels = difficulties.map(d => d.level).join('/')
-        const type = song.difficulties.dx.length > 0 ? 'DX' : 'SD'
 
         const hint = [
           '猜歌开始！请根据以下信息猜出歌曲名称：',
@@ -77,15 +73,15 @@ export function applyGuessCommands(ctx: Context, config: Config, client: MaimaiC
           `等级：${levels}`,
           `BPM：${song.bpm}`,
           '',
-          `发送歌曲名称作答，发送「提示」获取更多线索，发送「不猜了」放弃`
+          `发送歌曲名称或别名作答，发送「提示」获取更多线索，发送「不猜了」放弃`
         ].join('\n')
 
         return await sendMaimaiOutput(ctx, session, config, hint, [
           { text: '提示', command: '/猜歌提示' },
           { text: '不猜了', command: '/不猜了' }
         ])
-      } catch (e: any) {
-        return `猜歌启动失败: ${e.message}`
+      } catch (e: unknown) {
+        return `猜歌启动失败：${formatMaimaiError(e)}`
       }
     })
 
@@ -113,12 +109,12 @@ export function applyGuessCommands(ctx: Context, config: Config, client: MaimaiC
           { text: '不猜了', command: '/不猜了' }
         ])
       } else if (gs.hints === 3) {
-        return await sendMaimaiOutput(ctx, session, config, `提示3 - 版本：${song.version}`, [
+        const versionLabel = getVersionName(song.version) || String(song.version)
+        return await sendMaimaiOutput(ctx, session, config, `提示3 - 版本：${versionLabel}`, [
           { text: '最终提示', command: '/猜歌提示' },
           { text: '不猜了', command: '/不猜了' }
         ])
       } else {
-        // 最终提示：显示封面
         gs.coverRevealed = true
         const coverDataUri = renderer.getCoverUrl(song.id)
         let coverBuffer: Buffer | undefined
@@ -155,7 +151,7 @@ export function applyGuessCommands(ctx: Context, config: Config, client: MaimaiC
   // 猜曲绘
   ctx.command('maimai.guessCover', '开始猜曲绘游戏（根据裁剪封面猜曲名）')
     .alias('猜曲绘')
-    .usage('随机抽取一首歌曲，显示其封面的随机裁剪区域。直接发送歌曲名称作答，发送「提示」获取线索，发送「不猜了」放弃。')
+    .usage('随机抽取一首歌曲，显示其封面的随机裁剪区域。直接发送歌曲名称或别名作答，发送「提示」获取线索，发送「不猜了」放弃。')
     .example('猜曲绘')
     .action(async ({ session }) => {
       if (!session || !session.guildId) return '此命令仅在群聊中可用'
@@ -176,26 +172,24 @@ export function applyGuessCommands(ctx: Context, config: Config, client: MaimaiC
         const song = allSongs[Math.floor(Math.random() * allSongs.length)]
         guessSessions.set(key, { song, startTime: Date.now(), hints: 0, coverRevealed: true })
 
-        // 渲染裁剪后的封面
         const croppedImage = await renderer.renderCroppedCover(song.id)
 
         return await sendMaimaiOutput(ctx, session, config, croppedImage, [
           { text: '提示', command: '/猜歌提示' },
           { text: '不猜了', command: '/不猜了' }
         ])
-      } catch (e: any) {
-        return `猜曲绘启动失败: ${e.message}`
+      } catch (e: unknown) {
+        return `猜曲绘启动失败：${formatMaimaiError(e)}`
       }
     })
 
-  // 监听群消息，判断猜歌答案
+  // 监听群消息，判断猜歌答案（支持曲名与别名作答）
   ctx.middleware(async (session, next) => {
     if (!session.guildId) return next()
     const key = `${session.platform}:${session.guildId}`
     const gs = guessSessions.get(key)
     if (!gs) return next()
 
-    // 超时检查
     if (Date.now() - gs.startTime > config.guessTimeout * 1000) {
       const song = gs.song
       guessSessions.delete(key)
@@ -210,9 +204,11 @@ export function applyGuessCommands(ctx: Context, config: Config, client: MaimaiC
     const content = session.content?.trim()
     if (!content) return next()
 
-    // 检查是否是答案
-    const answer = gs.song.title.toLowerCase()
-    if (content.toLowerCase() === answer) {
+    const lower = content.toLowerCase()
+    const isTitleMatch = lower === gs.song.title.toLowerCase()
+    const isAliasMatch = Array.isArray(gs.song.aliases) && gs.song.aliases.some(a => a.toLowerCase() === lower)
+
+    if (isTitleMatch || isAliasMatch) {
       const song = gs.song
       const elapsed = ((Date.now() - gs.startTime) / 1000).toFixed(1)
       guessSessions.delete(key)

@@ -1,6 +1,6 @@
-import { Context, Schema } from 'koishi'
+import { Context } from 'koishi'
 import { Config } from './config'
-import { MaimaiClient, DivingFishProvider, LXNSProvider, WechatProvider, plate_to_version, Version, UNSET } from 'maimai.js'
+import { MaimaiClient, DivingFishProvider, LXNSProvider, WechatProvider, UNSET } from 'maimai.js'
 import { applyBaseCommands } from './commands/mai-base'
 import { applyScoreCommands } from './commands/mai-score'
 import { applySearchCommands } from './commands/mai-search'
@@ -11,6 +11,7 @@ import { Renderer } from './renderer'
 import { Fetcher } from './fetcher'
 
 export * from './config'
+export { formatMaimaiError } from './fetcher'
 
 export const name = 'maimaidx'
 
@@ -31,6 +32,11 @@ export interface MaimaidxBind {
   id: string
   source: 'diving_fish' | 'lxns' | 'wechat'
   credentials?: string
+  accessToken?: string
+  refreshToken?: string
+  tokenExpiresAt?: number
+  authType?: 'oauth' | 'user_token' | 'import_token' | 'cookie'
+  dfSubject?: string
 }
 
 export interface MaimaidxGuessSwitch {
@@ -44,20 +50,16 @@ export interface MaimaidxAliasSwitch {
 }
 
 export function apply(ctx: Context, config: Config) {
-  // 修复 maimai.js 版本分界
-  if (plate_to_version && Version) {
-    plate_to_version['辉'] = Version.MAIMAI_DX_PRISM || 25000
-    try {
-      const { plate_to_version_jp } = require('maimai.js')
-      if (plate_to_version_jp) plate_to_version_jp['辉'] = Version.MAIMAI_DX_PRISM || 25000
-    } catch {}
-  }
-
-  // 数据表
+  // 数据表（保留向后兼容字段，扩展 OAuth 2.0 字段）
   ctx.model.extend('maimaidx_bind', {
     id: 'string',
     source: 'string',
-    credentials: 'text'
+    credentials: 'text',
+    accessToken: 'text',
+    refreshToken: 'text',
+    tokenExpiresAt: 'double',
+    authType: 'string',
+    dfSubject: 'string',
   }, { primary: 'id' })
 
   ctx.model.extend('maimaidx_guess_switch', {
@@ -72,7 +74,11 @@ export function apply(ctx: Context, config: Config) {
 
   // 初始化组件
   const client = new MaimaiClient()
-  const dfProvider = new DivingFishProvider(config.dfToken)
+  const dfProvider = new DivingFishProvider(config.dfToken ? { developer_token: config.dfToken } : undefined)
+  if (config.maimaiProberProxy?.trim()) {
+    const proxy = config.maimaiProberProxy.trim()
+    dfProvider.base_url = proxy.endsWith('/') ? proxy : `${proxy}/`
+  }
   const lxnsProvider = new LXNSProvider(config.lxnsToken)
   const wechatProvider = new WechatProvider()
 

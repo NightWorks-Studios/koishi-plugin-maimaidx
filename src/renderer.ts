@@ -5,7 +5,7 @@ import { renderSongInfoHtml } from './renderer/info'
 import { renderMinfoHtml } from './renderer/minfo'
 import { renderTableHtml } from './renderer/table'
 import { renderTextToImageHtml } from './utils/text-image'
-import { DivingFishPlayer, PlayerBests, Song } from 'maimai.js'
+import { DivingFishPlayer, LXNSPlayer, Player, PlayerBests, Song, DivingFishProvider, LXNSProvider, normalizeSongId } from 'maimai.js'
 import { readFileSync, existsSync, statSync } from 'fs'
 import { extname, join } from 'path'
 import { fileURLToPath } from 'url'
@@ -30,7 +30,8 @@ export class Renderer {
   }
 
   public getCoverUrl(music_id: number | string): string {
-    let id = Number(music_id)
+    const rawId = Number(music_id)
+    let id = rawId
     if (this.hasAsset(`mai/cover/${id}.png`)) return this.getAssetUrl(`mai/cover/${id}.png`)
     if (id > 100000) {
       id -= 100000
@@ -40,6 +41,13 @@ export class Renderer {
       for (const _id of [id + 10000, id - 10000]) {
         if (this.hasAsset(`mai/cover/${_id}.png`)) return this.getAssetUrl(`mai/cover/${_id}.png`)
       }
+    }
+    // 本地缺少封面时，若开启 onlineCoverFallback，回退到官方在线曲绘 URL
+    if (this.config.onlineCoverFallback !== false && Number.isFinite(rawId) && rawId > 0) {
+      const normalizedId = normalizeSongId(rawId)
+      return this.config.defaultSource === 'lxns'
+        ? LXNSProvider.assetUrl('jacket', normalizedId)
+        : DivingFishProvider.coverUrl(normalizedId)
     }
     return this.getAssetUrl('mai/cover/11000.png')
   }
@@ -74,7 +82,7 @@ export class Renderer {
     return h.image(helpAsset)
   }
 
-  public async renderB50(player: DivingFishPlayer, bests: PlayerBests): Promise<any> {
+  public async renderB50(player: DivingFishPlayer | LXNSPlayer | Player, bests: PlayerBests): Promise<any> {
     const html = renderB50Html(player, bests, this)
     return await this._screenshot(html, 1400, 1650)
   }
@@ -91,7 +99,6 @@ export class Renderer {
 
   public async renderTable(entries: any[], level: string): Promise<any> {
     const html = renderTableHtml(entries, level, this, false)
-    // 精确计算高度: 325 + f*20 + 85*lines (与原插件公式一致)
     const dsMap = new Map<string, number>()
     for (const e of entries) {
       const k = e.ds.toFixed(1)
@@ -129,9 +136,6 @@ export class Renderer {
     const lineHeight = fontSize + lineMargin
     const height = lineHeight * lines.length + padding * 2
 
-    // 原插件宽度 = max_width + padding*2，等宽字体中估算：
-    // 半角字符宽约 fontSize*0.6=14.4, 全角约 fontSize*1.2=28.8
-    // 计算每行的列宽（与原插件 coloumWidth 一致）
     let maxColWidth = 0
     for (const line of lines) {
       let w = 0
@@ -141,7 +145,6 @@ export class Renderer {
       }
       maxColWidth = Math.max(maxColWidth, w)
     }
-    // 等宽字体中每个半角字符宽约 fontSize * 0.6
     const charWidth = fontSize * 0.6
     const width = Math.ceil(maxColWidth * charWidth) + padding * 2
 
@@ -149,7 +152,6 @@ export class Renderer {
   }
 
   public async renderCroppedCover(musicId: number | string): Promise<any> {
-    // 渲染一个随机裁剪的封面区域用于猜曲绘
     const coverUrl = this.getCoverUrl(musicId)
     const cropX = Math.floor(Math.random() * 150)
     const cropY = Math.floor(Math.random() * 150)

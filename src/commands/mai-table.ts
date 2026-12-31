@@ -1,10 +1,10 @@
 import { Context } from 'koishi'
 import { Config } from '../config'
-import { MaimaiClient, Song } from 'maimai.js'
+import { MaimaiClient, Song, SongType } from 'maimai.js'
 import { Renderer } from '../renderer'
-import { Fetcher } from '../fetcher'
+import { Fetcher, formatMaimaiError } from '../fetcher'
 import { sendMaimaiOutput } from '../utils/qq'
-import { diffs, computeRa } from '../data/constants'
+import { diffs, getFcRank } from '../data/constants'
 
 export function applyTableCommands(ctx: Context, config: Config, client: MaimaiClient, renderer: Renderer, fetcher: Fetcher) {
   // 定数表
@@ -19,8 +19,7 @@ export function applyTableCommands(ctx: Context, config: Config, client: MaimaiC
         const songsClient = await client.songs()
         const allSongs = await songsClient.get_all()
 
-        // 收集该等级的所有谱面
-        const entries: { song: Song, diffIndex: number, ds: number, type: string }[] = []
+        const entries: { song: Song; diffIndex: number; ds: number; type: string }[] = []
         for (const song of allSongs) {
           for (const [type, dList] of [['SD', song.difficulties.standard], ['DX', song.difficulties.dx]] as const) {
             for (let i = 0; i < dList.length; i++) {
@@ -40,8 +39,8 @@ export function applyTableCommands(ctx: Context, config: Config, client: MaimaiC
           { text: '完成表', command: `/完成表 ${level}` },
           { text: '查询 B50', command: '/b50' }
         ])
-      } catch (e: any) {
-        return `生成定数表失败: ${e.message}`
+      } catch (e: unknown) {
+        return `生成定数表失败：${formatMaimaiError(e)}`
       }
     })
 
@@ -58,13 +57,16 @@ export function applyTableCommands(ctx: Context, config: Config, client: MaimaiC
         const allSongs = await songsClient.get_all()
         const scores = await fetcher.getScores(session)
 
-        const entries: { song: Song, diffIndex: number, ds: number, type: string, score?: any }[] = []
+        const entries: { song: Song; diffIndex: number; ds: number; type: string; score?: any }[] = []
         for (const song of allSongs) {
-          for (const [type, dList] of [['SD', song.difficulties.standard], ['DX', song.difficulties.dx]] as const) {
+          for (const [type, songType, dList] of [
+            ['SD', SongType.STANDARD, song.difficulties.standard],
+            ['DX', SongType.DX, song.difficulties.dx],
+          ] as const) {
             for (let i = 0; i < dList.length; i++) {
               if (dList[i].level === level) {
-                // 查找该谱面的成绩
-                const songScores: any[] = scores.by_song(song.id, undefined, i) as any
+                // 传入 songType 避免同一首曲目的 SD/DX 成绩串扰
+                const songScores = scores.by_song(song.id, songType, i)
                 const score = songScores?.[0]
                 entries.push({ song, diffIndex: i, ds: dList[i].level_value, type, score })
               }
@@ -81,8 +83,8 @@ export function applyTableCommands(ctx: Context, config: Config, client: MaimaiC
           { text: '定数表', command: `/定数表 ${level}` },
           { text: '查询 B50', command: '/b50' }
         ])
-      } catch (e: any) {
-        return `生成完成表失败: ${e.message}`
+      } catch (e: unknown) {
+        return `生成完成表失败：${formatMaimaiError(e)}`
       }
     })
 
@@ -95,7 +97,6 @@ export function applyTableCommands(ctx: Context, config: Config, client: MaimaiC
     .action(async ({ session }, plate) => {
       if (!session || !plate) return '请输入牌子名称，例如：牌子进度 极将'
       try {
-        // 解析牌子名称
         const plateStr = plate.trim()
         const plateData = await fetcher.getPlates(session, plateStr)
 
@@ -127,8 +128,8 @@ export function applyTableCommands(ctx: Context, config: Config, client: MaimaiC
           { text: '查询 B50', command: '/b50' },
           { text: '定数表', command: '/定数表 ' }
         ])
-      } catch (e: any) {
-        return `查询牌子进度失败: ${e.message}`
+      } catch (e: unknown) {
+        return `查询牌子进度失败：${formatMaimaiError(e)}`
       }
     })
 
@@ -148,15 +149,17 @@ export function applyTableCommands(ctx: Context, config: Config, client: MaimaiC
         const level = parts[0]
         const targetRate = parts[1].toLowerCase()
 
-        // 目标达成率映射
+        // 修复原代码评级阈值偏移一档的 bug：S=97, S+=98, SS=99, SS+=99.5, SSS=100, SSS+=100.5
         const rateToAchv: Record<string, number> = {
-          'd': 50, 'c': 60, 'b': 70, 'bb': 75, 'bbb': 80,
-          'a': 90, 'aa': 94, 'aaa': 97, 's': 98, 'sp': 99, 's+': 99,
-          'ss': 99.5, 'ssp': 100, 'ss+': 100, 'sss': 100.5, 'sssp': 100.5, 'sss+': 100.5,
-          'fc': 0, 'fcp': 0, 'fc+': 0, 'ap': 0, 'app': 0, 'ap+': 0
+          'd': 0, 'c': 50, 'b': 60, 'bb': 70, 'bbb': 75,
+          'a': 80, 'aa': 90, 'aaa': 94,
+          's': 97, 'sp': 98, 's+': 98,
+          'ss': 99, 'ssp': 99.5, 'ss+': 99.5,
+          'sss': 100, 'sssp': 100.5, 'sss+': 100.5,
         }
 
-        const isFcType = ['fc', 'fcp', 'fc+', 'ap', 'app', 'ap+'].includes(targetRate)
+        const targetFcRank = getFcRank(targetRate)
+        const isFcType = targetFcRank >= 0
         const targetAchv = rateToAchv[targetRate]
         if (targetAchv === undefined && !isFcType) return '不支持的评级目标'
 
@@ -164,26 +167,26 @@ export function applyTableCommands(ctx: Context, config: Config, client: MaimaiC
         const allSongs = await songsClient.get_all()
         const scores = await fetcher.getScores(session)
 
-        const notCleared: { id: number, title: string, diff: string, achv?: number }[] = []
+        const notCleared: { id: number; title: string; diff: string; type: string; achv?: number }[] = []
         let total = 0
 
         for (const song of allSongs) {
-          for (const [type, dList] of [['SD', song.difficulties.standard], ['DX', song.difficulties.dx]] as const) {
+          for (const [type, songType, dList] of [
+            ['SD', SongType.STANDARD, song.difficulties.standard],
+            ['DX', SongType.DX, song.difficulties.dx],
+          ] as const) {
             for (let i = 0; i < dList.length; i++) {
               if (dList[i].level !== level) continue
               total++
 
-              const songScores: any[] = scores.by_song(song.id, undefined, i) as any
+              const songScores = scores.by_song(song.id, songType, i)
               const score = songScores?.[0]
 
               let cleared = false
               if (score) {
                 if (isFcType) {
-                  // FC 类型检查
-                  const fcRank = ['fc', 'fcp', 'ap', 'app']
-                  const targetIdx = fcRank.indexOf(targetRate.replace('+', 'p'))
-                  const scoreIdx = score.fc ? fcRank.indexOf(score.fc) : -1
-                  cleared = scoreIdx >= targetIdx && targetIdx >= 0
+                  // 使用 getFcRank 兼容 maimai.js 2.0 数值枚举 FCType (APP=0..FC=3)
+                  cleared = getFcRank(score.fc) >= targetFcRank
                 } else {
                   cleared = (score.achievements || 0) >= targetAchv
                 }
@@ -193,7 +196,8 @@ export function applyTableCommands(ctx: Context, config: Config, client: MaimaiC
                 notCleared.push({
                   id: song.id,
                   title: song.title,
-                  diff: diffs[i],
+                  diff: diffs[i] || String(i),
+                  type,
                   achv: score?.achievements
                 })
               }
@@ -207,7 +211,7 @@ export function applyTableCommands(ctx: Context, config: Config, client: MaimaiC
           msg += `\n剩余 ${notCleared.length} 首未达成：\n`
           const show = notCleared.slice(0, 30)
           for (const r of show) {
-            msg += `${r.id}. ${r.title} [${r.diff}]${r.achv ? ` (${r.achv.toFixed(4)}%)` : ''}\n`
+            msg += `${r.id}. ${r.title} [${r.type} ${r.diff}]${r.achv ? ` (${r.achv.toFixed(4)}%)` : ''}\n`
           }
           if (notCleared.length > 30) msg += `\n...共 ${notCleared.length} 首`
         } else {
@@ -219,8 +223,8 @@ export function applyTableCommands(ctx: Context, config: Config, client: MaimaiC
           { text: '📋 完成表', command: `/完成表 ${level}` },
           { text: '🎯 B50', command: '/b50' }
         ])
-      } catch (e: any) {
-        return `查询等级进度失败: ${e.message}`
+      } catch (e: unknown) {
+        return `查询等级进度失败：${formatMaimaiError(e)}`
       }
     })
 }

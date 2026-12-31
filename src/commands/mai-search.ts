@@ -1,10 +1,11 @@
 import { Context } from 'koishi'
 import { Config } from '../config'
-import { MaimaiClient, Song } from 'maimai.js'
+import { MaimaiClient } from 'maimai.js'
 import { Renderer } from '../renderer'
-import { Fetcher } from '../fetcher'
+import { Fetcher, formatMaimaiError } from '../fetcher'
 import { sendMaimaiOutput } from '../utils/qq'
 import { SONGS_PER_PAGE, diffs } from '../data/constants'
+import { getChartGroups, getPrimaryDifficulties, searchSongsByAlias } from '../utils/song-lookup'
 
 export function applySearchCommands(ctx: Context, config: Config, client: MaimaiClient, renderer: Renderer, fetcher: Fetcher) {
   // 查歌（关键词搜索）
@@ -30,13 +31,12 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
           ])
         }
 
-        // 多结果列表
         const total = result.length
         const showList = result.slice(0, SONGS_PER_PAGE)
         let msg = `为您找到 ${total} 首相关歌曲：\n`
         for (const s of showList) {
-          const type = s.difficulties.dx.length > 0 ? 'DX' : 'SD'
-          msg += `${s.id}. ${s.title} [${type}]\n`
+          const { label } = getPrimaryDifficulties(s)
+          msg += `${s.id}. ${s.title} [${label}]\n`
         }
         if (total > SONGS_PER_PAGE) msg += `\n...共 ${total} 首，仅显示前 ${SONGS_PER_PAGE} 首。请缩小搜索范围或使用ID查歌。`
 
@@ -44,8 +44,8 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
           { text: 'ID查歌', command: '/id ' },
           { text: '查询 B50', command: '/b50' }
         ])
-      } catch (e: any) {
-        return `查询出错：${e.message}`
+      } catch (e: unknown) {
+        return `查询出错：${formatMaimaiError(e)}`
       }
     })
 
@@ -68,8 +68,8 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
           { text: 'ginfo', command: `/ginfo ${id}` },
           { text: '随机抽歌', command: '/随歌' }
         ])
-      } catch (e: any) {
-        return `查询出错：${e.message}`
+      } catch (e: unknown) {
+        return `查询出错：${formatMaimaiError(e)}`
       }
     })
 
@@ -91,12 +91,12 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
           { text: '查询 B50', command: '/b50' },
           { text: '查曲', command: '/查歌 ' }
         ])
-      } catch (e: any) {
-        return `随机抽歌失败：${e.message}`
+      } catch (e: unknown) {
+        return `随机抽歌失败：${formatMaimaiError(e)}`
       }
     })
 
-  // 定数查歌
+  // 定数查歌（遍历 SD 与 DX 全部谱面）
   ctx.command('maimai.dsSearch <range:text>', '按定数或定数范围查找歌曲')
     .alias('定数查歌')
     .usage('输入单个定数或定数范围（用-连接），列出所有符合条件的谱面。')
@@ -118,14 +118,15 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
 
         const songsClient = await client.songs()
         const allSongs = await songsClient.get_all()
-        const results: { id: number, title: string, ds: number, diff: string }[] = []
+        const results: { id: number; title: string; ds: number; diff: string; type: string }[] = []
 
         for (const song of allSongs) {
-          const difficulties = song.difficulties.dx.length > 0 ? song.difficulties.dx : song.difficulties.standard
-          for (let i = 0; i < difficulties.length; i++) {
-            const d = difficulties[i]
-            if (d.level_value >= ds1 && d.level_value <= ds2) {
-              results.push({ id: song.id, title: song.title, ds: d.level_value, diff: diffs[i] })
+          for (const group of getChartGroups(song)) {
+            for (let i = 0; i < group.list.length; i++) {
+              const d = group.list[i]
+              if (d.level_value >= ds1 && d.level_value <= ds2) {
+                results.push({ id: song.id, title: song.title, ds: d.level_value, diff: diffs[i] || String(i), type: group.label })
+              }
             }
           }
         }
@@ -136,7 +137,7 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
         const show = results.slice(0, SONGS_PER_PAGE)
         let msg = `定数 ${ds1}${ds1 !== ds2 ? `~${ds2}` : ''} 的乐曲 (共${results.length}首)：\n`
         for (const r of show) {
-          msg += `${r.id}. ${r.title} [${r.diff}] ${r.ds}\n`
+          msg += `${r.id}. ${r.title} [${r.type} ${r.diff}] ${r.ds}\n`
         }
         if (results.length > SONGS_PER_PAGE) msg += `\n...共 ${results.length} 首，仅显示前 ${SONGS_PER_PAGE} 首。`
 
@@ -145,8 +146,8 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
           { text: '🎯 B50', command: '/b50' },
           { text: '🎲 随机抽歌', command: '/随歌' }
         ])
-      } catch (e: any) {
-        return `查询失败: ${e.message}`
+      } catch (e: unknown) {
+        return `查询失败：${formatMaimaiError(e)}`
       }
     })
 
@@ -186,12 +187,12 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
           { text: '🎵 定数查歌', command: '/定数查歌 ' },
           { text: '🎯 B50', command: '/b50' }
         ])
-      } catch (e: any) {
-        return `查询失败: ${e.message}`
+      } catch (e: unknown) {
+        return `查询失败：${formatMaimaiError(e)}`
       }
     })
 
-  // 曲师查歌
+  // 曲师查歌（修复部分匹配：maimai.js by_artist 为精确匹配，改为不区分大小写部分匹配）
   ctx.command('maimai.artistSearch <name:text>', '按曲师（作曲者）名称查找歌曲')
     .alias('曲师查歌')
     .usage('输入曲师名称（支持部分匹配），列出该曲师的所有歌曲。')
@@ -201,13 +202,15 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
       if (!session || !name) return '请输入曲师名称'
       try {
         const songsClient = await client.songs()
-        const results = await songsClient.by_artist(name.trim())
-        if (!results || results.length === 0) return '没有找到该曲师的乐曲。'
+        const lower = name.trim().toLowerCase()
+        const allSongs = await songsClient.get_all()
+        const results = allSongs.filter(s => s.artist && s.artist.toLowerCase().includes(lower))
+        if (results.length === 0) return '没有找到该曲师的乐曲。'
 
         const show = results.slice(0, SONGS_PER_PAGE)
         let msg = `曲师「${name}」的乐曲 (共${results.length}首)：\n`
         for (const s of show) {
-          msg += `${s.id}. ${s.title}\n`
+          msg += `${s.id}. ${s.title} - ${s.artist}\n`
         }
         if (results.length > SONGS_PER_PAGE) msg += `\n...共 ${results.length} 首，仅显示前 ${SONGS_PER_PAGE} 首。`
 
@@ -216,12 +219,12 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
           { text: '🎵 BPM查歌', command: '/bpm查歌 ' },
           { text: '🎯 B50', command: '/b50' }
         ])
-      } catch (e: any) {
-        return `查询失败: ${e.message}`
+      } catch (e: unknown) {
+        return `查询失败：${formatMaimaiError(e)}`
       }
     })
 
-  // 谱师查歌
+  // 谱师查歌（遍历 SD 与 DX 全部谱面）
   ctx.command('maimai.charterSearch <name:text>', '按谱师（谱面设计者）名称查找谱面')
     .alias('谱师查歌')
     .usage('输入谱师名称（支持部分匹配），列出该谱师设计的所有谱面。')
@@ -232,14 +235,16 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
       try {
         const songsClient = await client.songs()
         const allSongs = await songsClient.get_all()
-        const results: { id: number, title: string, diff: string, charter: string }[] = []
+        const lower = name.trim().toLowerCase()
+        const results: { id: number; title: string; diff: string; type: string; charter: string }[] = []
 
         for (const song of allSongs) {
-          const difficulties = song.difficulties.dx.length > 0 ? song.difficulties.dx : song.difficulties.standard
-          for (let i = 0; i < difficulties.length; i++) {
-            const d = difficulties[i]
-            if (d.note_designer && d.note_designer.toLowerCase().includes(name.toLowerCase())) {
-              results.push({ id: song.id, title: song.title, diff: diffs[i], charter: d.note_designer })
+          for (const group of getChartGroups(song)) {
+            for (let i = 0; i < group.list.length; i++) {
+              const d = group.list[i]
+              if (d.note_designer && d.note_designer.toLowerCase().includes(lower)) {
+                results.push({ id: song.id, title: song.title, diff: diffs[i] || String(i), type: group.label, charter: d.note_designer })
+              }
             }
           }
         }
@@ -249,7 +254,7 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
         const show = results.slice(0, SONGS_PER_PAGE)
         let msg = `谱师「${name}」的谱面 (共${results.length}个)：\n`
         for (const r of show) {
-          msg += `${r.id}. ${r.title} [${r.diff}] - ${r.charter}\n`
+          msg += `${r.id}. ${r.title} [${r.type} ${r.diff}] - ${r.charter}\n`
         }
         if (results.length > SONGS_PER_PAGE) msg += `\n...共 ${results.length} 个，仅显示前 ${SONGS_PER_PAGE} 个。`
 
@@ -258,12 +263,12 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
           { text: '🎵 曲师查歌', command: '/曲师查歌 ' },
           { text: '🎯 B50', command: '/b50' }
         ])
-      } catch (e: any) {
-        return `查询失败: ${e.message}`
+      } catch (e: unknown) {
+        return `查询失败：${formatMaimaiError(e)}`
       }
     })
 
-  // 别名查歌
+  // 别名查歌（修复 maimai.js 2.0 by_alias 返回 Song | undefined）
   ctx.command('maimai.aliasSearch <alias:text>', '通过歌曲别名反查歌曲')
     .alias('别名查歌')
     .usage('输入一个别名，查找使用该别名的歌曲。单一结果直接显示详情，多结果显示列表。')
@@ -273,8 +278,8 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
       if (!session || !alias) return '请输入别名'
       try {
         const songsClient = await client.songs()
-        const results: any[] = await songsClient.by_alias(alias.trim()) as any
-        if (!results || results.length === 0) return '没有找到使用该别名的歌曲。'
+        const results = await searchSongsByAlias(songsClient, alias)
+        if (results.length === 0) return '没有找到使用该别名的歌曲。'
 
         if (results.length === 1) {
           const imageNode = await renderer.renderSongInfo(results[0])
@@ -295,8 +300,8 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
           { text: '📝 查看别名', command: '/查看别名 ' },
           { text: '🎯 B50', command: '/b50' }
         ])
-      } catch (e: any) {
-        return `查询失败: ${e.message}`
+      } catch (e: unknown) {
+        return `查询失败：${formatMaimaiError(e)}`
       }
     })
 }

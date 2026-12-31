@@ -1,36 +1,55 @@
 import { Context, h } from 'koishi'
 import { Config } from '../config'
-import { MaimaiClient, DivingFishPlayer, PlayerIdentifier } from 'maimai.js'
+import { MaimaiClient } from 'maimai.js'
 import { Renderer } from '../renderer'
-import { Fetcher } from '../fetcher'
+import { Fetcher, formatMaimaiError } from '../fetcher'
 import { sendMaimaiOutput } from '../utils/qq'
-import { computeRa, computeScoreFromDsAndAchv, diffs } from '../data/constants'
+import { computeScoreFromDsAndAchv, diffs } from '../data/constants'
+import { findSongByKeyword, getPrimaryDifficulties } from '../utils/song-lookup'
+
+function parseB50Target(keyword?: string): { targetQQ?: number; targetUsername?: string } {
+  if (!keyword) return {}
+  const trimmed = keyword.trim()
+  if (!trimmed) return {}
+
+  // 支持 @mention (<at id="123456"/>)
+  const elements = h.parse(trimmed)
+  const atEl = elements.find(el => el.type === 'at' && el.attrs?.id)
+  if (atEl && /^\d+$/.test(String(atEl.attrs.id))) {
+    return { targetQQ: Number(atEl.attrs.id) }
+  }
+
+  // 纯数字按 QQ 号处理
+  if (/^\d+$/.test(trimmed)) {
+    return { targetQQ: Number(trimmed) }
+  }
+
+  // 其余字符串按水鱼用户名查询
+  return { targetUsername: trimmed }
+}
 
 export function applyScoreCommands(ctx: Context, config: Config, client: MaimaiClient, renderer: Renderer, fetcher: Fetcher) {
   // b50
   ctx.command('maimai.b50 [keyword:text]', '查询 Best 50 成绩图')
-    .usage('查询自己或他人的 Best 50 成绩。不带参数查询自己，带QQ号查询他人。')
+    .usage('查询自己或他人的 Best 50 成绩。不带参数查询自己，带 QQ 号、@提及或水鱼用户名查询他人。')
     .example('b50')
     .example('b50 12345678 —— 查询QQ号为12345678的玩家')
+    .example('b50 player123 —— 按水鱼用户名查询玩家')
     .alias('b50', 'best50')
     .action(async ({ session }, keyword) => {
       if (!session) return
       try {
-        let targetQQ: number | undefined
-        if (keyword) {
-          targetQQ = Number(keyword.trim())
-          if (isNaN(targetQQ)) return '在查询其他人时，必须使用QQ号进行查询！'
-        }
-        const { player, bests } = await fetcher.getBests(session, targetQQ)
-        const imageNode = await renderer.renderB50(player as DivingFishPlayer, bests)
+        const { targetQQ, targetUsername } = parseB50Target(keyword)
+        const { player, bests } = await fetcher.getBests(session, targetQQ, targetUsername)
+        const imageNode = await renderer.renderB50(player, bests)
         return await sendMaimaiOutput(ctx, session, config, imageNode, [
           { text: '🎲 随机抽歌', command: '/随歌' },
           { text: '🔍 查歌', command: '/查歌 ' },
           { text: '📊 今日运势', command: '/今日mai' },
           { text: '🏆 我的排名', command: '/我的排名' }
         ])
-      } catch (e: any) {
-        return `查询失败: ${e.message || e}`
+      } catch (e: unknown) {
+        return `查询失败：${formatMaimaiError(e)}`
       }
     })
 
@@ -46,27 +65,19 @@ export function applyScoreCommands(ctx: Context, config: Config, client: MaimaiC
       if (!keyword) return '请输入曲目ID或曲名'
       try {
         const songs = await client.songs()
-        let song: any = null
-
-        if (/^\d+$/.test(keyword.trim())) {
-          song = await songs.by_id(Number(keyword.trim()))
-        }
-        if (!song) song = await songs.by_title(keyword.trim())
-        if (!song) {
-          const aliasList: any[] = await songs.by_alias(keyword.trim()) as any
-          if (aliasList && aliasList.length === 1) {
-            song = aliasList[0]
-          } else if (aliasList && aliasList.length > 1) {
+        const lookup = await findSongByKeyword(songs, keyword)
+        if (!lookup.exact) {
+          if (lookup.candidates.length > 1) {
             let msg = '找到相同别名的曲目，请使用以下ID查询：\n'
-            for (const s of aliasList.slice(0, 10)) msg += `${s.id}：${s.title}\n`
+            for (const s of lookup.candidates.slice(0, 10)) msg += `${s.id}：${s.title}\n`
             return await sendMaimaiOutput(ctx, session, config, msg.trim(), [
               { text: '🔍 ID查歌', command: '/id ' }
             ])
           }
+          return '未找到曲目'
         }
 
-        if (!song) return '未找到曲目'
-
+        const song = lookup.exact
         const scores = await fetcher.getScores(session)
         const songScores = scores.by_song(song.id)
 
@@ -77,8 +88,8 @@ export function applyScoreCommands(ctx: Context, config: Config, client: MaimaiC
           { text: '📈 分数线', command: `/分数线 紫${song.id} 100` },
           { text: '🎯 B50', command: '/b50' }
         ])
-      } catch (e: any) {
-        return `查询失败: ${e.message}`
+      } catch (e: unknown) {
+        return `查询失败：${formatMaimaiError(e)}`
       }
     })
 
@@ -104,25 +115,20 @@ export function applyScoreCommands(ctx: Context, config: Config, client: MaimaiC
         if (!searchKey) return '请输入曲目ID或曲名'
 
         const songs = await client.songs()
-        let song: any = null
-
-        if (/^\d+$/.test(searchKey)) song = await songs.by_id(Number(searchKey))
-        if (!song) song = await songs.by_title(searchKey)
-        if (!song) {
-          const aliasList: any[] = await songs.by_alias(searchKey) as any
-          if (aliasList && aliasList.length === 1) song = aliasList[0]
-          else if (aliasList && aliasList.length > 1) {
+        const lookup = await findSongByKeyword(songs, searchKey)
+        if (!lookup.exact) {
+          if (lookup.candidates.length > 1) {
             let msg = '找到相同别名的曲目，请使用以下ID查询：\n'
-            for (const s of aliasList.slice(0, 10)) msg += `${s.id}：${s.title}\n`
+            for (const s of lookup.candidates.slice(0, 10)) msg += `${s.id}：${s.title}\n`
             return await sendMaimaiOutput(ctx, session, config, msg.trim(), [
               { text: '🔍 ID查歌', command: '/id ' }
             ])
           }
+          return '未找到曲目'
         }
 
-        if (!song) return '未找到曲目'
-
-        const difficulties = song.difficulties.dx.length > 0 ? song.difficulties.dx : song.difficulties.standard
+        const song = lookup.exact
+        const { list: difficulties } = getPrimaryDifficulties(song)
         if (levelIndex >= difficulties.length) return '该乐曲没有这个等级'
 
         const diff = difficulties[levelIndex]
@@ -132,10 +138,10 @@ export function applyScoreCommands(ctx: Context, config: Config, client: MaimaiC
         const info = [
           `📊 ${song.title} [${diffs[levelIndex]}]`,
           ``,
-          `▸ 游玩次数：${stats.sample_size || '-'}`,
-          `▸ 拟合难度：${stats.fit_level_value?.toFixed(2) || '-'}`,
-          `▸ 平均达成率：${stats.avg_achievements?.toFixed(2) || '-'}%`,
-          `▸ 标准差：${stats.stdev?.toFixed(2) || '-'}`
+          `▸ 游玩次数：${stats.sample_size ?? '-'}`,
+          `▸ 拟合难度：${stats.fit_level_value !== undefined ? stats.fit_level_value.toFixed(2) : '-'}`,
+          `▸ 平均达成率：${stats.avg_achievements !== undefined ? stats.avg_achievements.toFixed(2) : '-'}%`,
+          `▸ 标准差：${stats.stdev_achievements !== undefined ? stats.stdev_achievements.toFixed(2) : '-'}`
         ].join('\n')
 
         return await sendMaimaiOutput(ctx, session, config, info, [
@@ -143,8 +149,8 @@ export function applyScoreCommands(ctx: Context, config: Config, client: MaimaiC
           { text: '📋 查歌详情', command: `/id ${song.id}` },
           { text: '🎯 B50', command: '/b50' }
         ])
-      } catch (e: any) {
-        return `查询失败: ${e.message}`
+      } catch (e: unknown) {
+        return `查询失败：${formatMaimaiError(e)}`
       }
     })
 
@@ -200,7 +206,7 @@ export function applyScoreCommands(ctx: Context, config: Config, client: MaimaiC
         const song = await songs.by_id(Number(chartId))
         if (!song) return '未找到该曲目'
 
-        const difficulties = song.difficulties.dx.length > 0 ? song.difficulties.dx : song.difficulties.standard
+        const { list: difficulties } = getPrimaryDifficulties(song)
         if (levelIndex >= difficulties.length) return '该乐曲没有这个等级'
 
         const chart = difficulties[levelIndex]
@@ -211,21 +217,31 @@ export function applyScoreCommands(ctx: Context, config: Config, client: MaimaiC
         const brk = chart.break_num
 
         const totalScore = tap * 500 + slide * 1500 + hold * 1000 + touch * 500 + brk * 2500
-        const breakBonus = 0.01 / brk
-        const break50Reduce = totalScore * breakBonus / 4
-        const reduce = 101 - line
+        if (totalScore <= 0) return '该谱面物量数据不完整，无法计算分数线。'
 
+        const reduce = 101 - line
         if (reduce <= 0 || reduce >= 101) return '分数线输入不合法'
+
+        const breakLines: string[] = []
+        if (brk > 0) {
+          const breakBonus = 0.01 / brk
+          const break50Reduce = (totalScore * breakBonus) / 4
+          breakLines.push(
+            `▸ BREAK 50落(共${brk}个)`,
+            `  等价 ${(break50Reduce / 100).toFixed(3)} 个TAP GREAT`,
+            `  扣除 -${((break50Reduce / totalScore) * 100).toFixed(4)}%`
+          )
+        } else {
+          breakLines.push('▸ 本谱面无 BREAK 音符')
+        }
 
         const msg = [
           `📐 ${song.title}「${levelLabels2[levelIndex]}」`,
           ``,
           `▸ 分数线：${line}%`,
-          `▸ 允许TAP GREAT：${(totalScore * reduce / 10000).toFixed(2)} 个`,
+          `▸ 允许TAP GREAT：${((totalScore * reduce) / 10000).toFixed(2)} 个`,
           `▸ 每个扣除：-${(10000 / totalScore).toFixed(4)}%`,
-          `▸ BREAK 50落(共${brk}个)`,
-          `  等价 ${(break50Reduce / 100).toFixed(3)} 个TAP GREAT`,
-          `  扣除 -${(break50Reduce / totalScore * 100).toFixed(4)}%`
+          ...breakLines
         ].join('\n')
 
         return await sendMaimaiOutput(ctx, session, config, msg, [
@@ -233,8 +249,8 @@ export function applyScoreCommands(ctx: Context, config: Config, client: MaimaiC
           { text: '🌐 全服统计', command: `/ginfo ${levelLabels[levelIndex]}${chartId}` },
           { text: '📋 查歌', command: `/id ${chartId}` }
         ])
-      } catch (e: any) {
-        return `查询失败: ${e.message}`
+      } catch (e: unknown) {
+        return `查询失败：${formatMaimaiError(e)}`
       }
     })
 
@@ -246,7 +262,7 @@ export function applyScoreCommands(ctx: Context, config: Config, client: MaimaiC
     .example('计算分数 14.8的99是多少分')
     .action(async ({ session }, expr) => {
       if (!session || !expr) return
-      const match = expr.match(/^([\d.]+)的([\d.]+)是多少分$/)
+      const match = expr.trim().match(/^([\d.]+)的([\d.]+)是多少分$/)
       if (!match) return '格式：{定数}的{达成率}是多少分\n例如：13.2的100.5是多少分'
 
       const ds = parseFloat(match[1])
