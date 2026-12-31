@@ -25,15 +25,42 @@ export class Renderer {
 
   private assetCache: Map<string, string> = new Map()
 
+  private resolveAssetPath(relativePath: string): string | null {
+    let basePath = this.config.staticAssetPath
+    if (basePath.startsWith('file://')) basePath = fileURLToPath(basePath)
+
+    const candidates: string[] = [relativePath]
+    if (!relativePath.includes('/')) {
+      candidates.push(`font/${relativePath}`)
+    }
+    if (relativePath.startsWith('mai/pic/')) {
+      const file = relativePath.slice('mai/pic/'.length)
+      const aliasMap: Record<string, string> = {
+        'b50_bg.png': 'b50.png',
+        'song_bg.png': 'chart_info.png',
+        'info_bg.png': 'play_info.png',
+        'ra-dx.png': 'ra_dx.png',
+      }
+      const mapped = aliasMap[file]
+      if (mapped) {
+        candidates.push(`mai/pic/prism_plus/${mapped}`, `mai/pic/circle/${mapped}`)
+      }
+      candidates.push(`mai/pic/prism_plus/${file}`, `mai/pic/circle/${file}`)
+    }
+
+    for (const rel of candidates) {
+      const fullPath = join(basePath, rel)
+      if (existsSync(fullPath) && statSync(fullPath).isFile()) return fullPath
+    }
+    return null
+  }
+
   public hasAsset(relativePath: string): boolean {
     if (this.assetCache.has(relativePath)) {
       const cached = this.assetCache.get(relativePath)!
       return !cached.startsWith('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=')
     }
-    let basePath = this.config.staticAssetPath
-    if (basePath.startsWith('file://')) basePath = fileURLToPath(basePath)
-    const fullPath = join(basePath, relativePath)
-    return existsSync(fullPath) && statSync(fullPath).isFile()
+    return this.resolveAssetPath(relativePath) !== null
   }
 
   public getCoverUrl(music_id: number | string): string {
@@ -60,11 +87,9 @@ export class Renderer {
 
   public getAssetUrl(relativePath: string): string {
     if (this.assetCache.has(relativePath)) return this.assetCache.get(relativePath)!
-    let basePath = this.config.staticAssetPath
-    if (basePath.startsWith('file://')) basePath = fileURLToPath(basePath)
-    const fullPath = join(basePath, relativePath)
+    const fullPath = this.resolveAssetPath(relativePath)
 
-    if (existsSync(fullPath) && statSync(fullPath).isFile()) {
+    if (fullPath) {
       const ext = extname(fullPath).toLowerCase()
       let mime = 'application/octet-stream'
       if (ext === '.png') mime = 'image/png'

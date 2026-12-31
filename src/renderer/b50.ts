@@ -32,8 +32,9 @@ function getRatingGradient(rating: number): string {
 }
 
 function getDxStar(info: ScoreExtend) {
-  if (!info.dx_score || !info.level_dx_score) return 0
-  const dx = (info.dx_score / info.level_dx_score) * 100
+  const maxDx = info.level_dx_score || (info as any).max_dx_score || 0
+  if (!info.dx_score || !maxDx) return 0
+  const dx = (info.dx_score / maxDx) * 100
   if (dx <= 85) return 0
   if (dx <= 90) return 1
   if (dx <= 93) return 2
@@ -140,7 +141,7 @@ export function renderB50Html(
           <div style="position:absolute; left:26px; top:98px; color:${idColors[diffIdx]}; font-size:13px; transform:translate(-50%, -50%); font-family: Torus; line-height: 1;">${info.id}</div>
           <div style="position:absolute; left:93px; top:14px; color:${textColors[diffIdx]}; font-size:14px; font-family: SourceHanSans; transform:translateY(-50%); white-space:nowrap; width:155px; overflow:hidden; text-overflow:ellipsis; line-height: 1;">${info.title}</div>
           <div style="position:absolute; left:93px; top:38px; color:${textColors[diffIdx]}; font-size:30px; font-family: Torus; transform:translateY(-48%); line-height: 1; letter-spacing: -0.5px;">${achv}</div>
-          <div style="position:absolute; left:219px; top:65px; color:${textColors[diffIdx]}; font-size:15px; transform:translate(-50%, -50%); font-family: Torus; line-height: 1;">${info.dx_score || 0}/${info.level_dx_score || 0}</div>
+          <div style="position:absolute; left:219px; top:65px; color:${textColors[diffIdx]}; font-size:15px; transform:translate(-50%, -50%); font-family: Torus; line-height: 1;">${info.dx_score || 0}/${info.level_dx_score || (info as any).max_dx_score || 0}</div>
           <div style="position:absolute; left:93px; top:65px; color:${textColors[diffIdx]}; font-size:15px; transform:translateY(-50%); font-family: Torus; line-height: 1;">${info.level_value} -> ${ratingStr}</div>
         </div>
       `
@@ -161,7 +162,7 @@ export function renderB50Html(
 
     return `<!DOCTYPE html>
 <html>
-  <head>
+  <head><meta charset="utf-8" />
     <style>
       @font-face { font-family: 'SourceHanSans'; src: url('${renderer.getAssetUrl('ResourceHanRoundedCN-Bold.ttf')}'); }
       @font-face { font-family: 'Torus'; src: url('${renderer.getAssetUrl('Torus SemiBold.otf')}'); }

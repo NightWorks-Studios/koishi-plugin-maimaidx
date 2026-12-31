@@ -136,7 +136,7 @@ export function renderTableHtml(entries: TableEntry[], level: string, renderer: 
 
     return `<!DOCTYPE html>
 <html>
-<head>
+<head><meta charset="utf-8" />
 <style>
 @font-face{font-family:'SourceHanSans';src:url('${renderer.getAssetUrl('ResourceHanRoundedCN-Bold.ttf')}');}
 @font-face{font-family:'Torus';src:url('${renderer.getAssetUrl('Torus SemiBold.otf')}');}
