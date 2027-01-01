@@ -3,7 +3,7 @@ import { Config } from '../config'
 import { MaimaiClient } from 'maimai.js'
 import { Renderer } from '../renderer'
 import { Fetcher, formatMaimaiError } from '../fetcher'
-import { sendMaimaiOutput } from '../utils/qq'
+import { sendMaimaiOutput, buildClickableList } from '../utils/qq'
 import { SONGS_PER_PAGE, diffs } from '../data/constants'
 import { getChartGroups, getPrimaryDifficulties, searchSongsByAlias } from '../utils/song-lookup'
 
@@ -62,25 +62,36 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
         if (!result || result.length === 0) return '没有找到相关的歌曲！'
 
         if (result.length === 1) {
-          const imageNode = await renderer.renderSongInfo(result[0])
+          const song = result[0]
+          const imageNode = await renderer.renderSongInfo(song)
           return await sendMaimaiOutput(ctx, session, config, imageNode, [
-            { text: '查询 B50', command: '/b50' },
-            { text: '随机抽歌', command: '/随歌' },
-            { text: '查曲', command: '/查歌 ' }
+            { text: '单曲成绩', command: `/minfo ${song.id}` },
+            { text: '谱面统计', command: `/ginfo ${song.id}` },
+            { text: '查别名', command: `/查看别名 ${song.id}` },
+            { text: '查B50', command: '/b50' }
           ])
         }
 
         const { pageItems, page: curPage, totalPages } = slicePage(result, page)
-        let msg = `为您找到 ${result.length} 首相关歌曲（第 ${curPage}/${totalPages} 页）：\n`
-        for (const s of pageItems) {
-          const { label } = getPrimaryDifficulties(s)
-          msg += `${s.id}. ${s.title} [${label}]\n`
-        }
-        if (totalPages > 1) msg += `\n发送「查歌 ${query} <页码>」翻页，或使用「id <曲目ID>」查看详情。`
+        const output = buildClickableList(
+          `为您找到 ${result.length} 首相关歌曲（第 ${curPage}/${totalPages} 页）：`,
+          pageItems.map(s => {
+            const { label } = getPrimaryDifficulties(s)
+            return {
+              label: `#${s.id} ${s.title}`,
+              suffix: `[${label}]`,
+              command: `/id ${s.id}`,
+            }
+          }),
+          totalPages > 1
+            ? `发送「查歌 ${query} p<页码>」翻页，或使用「id <曲目ID>」查看详情。`
+            : '使用「id <曲目ID>」查看详情。',
+          '点击曲名即可直接查看谱面详情'
+        )
 
-        return await sendMaimaiOutput(ctx, session, config, msg, [
-          ...(curPage > 1 ? [{ text: '上一页', command: `/查歌 ${query} ${curPage - 1}` }] : []),
-          ...(curPage < totalPages ? [{ text: '下一页', command: `/查歌 ${query} ${curPage + 1}` }] : []),
+        return await sendMaimaiOutput(ctx, session, config, output, [
+          ...(curPage > 1 ? [{ text: '上一页', command: `/查歌 ${query} p${curPage - 1}` }] : []),
+          ...(curPage < totalPages ? [{ text: '下一页', command: `/查歌 ${query} p${curPage + 1}` }] : []),
           { text: 'ID查歌', command: '/id ' },
         ])
       } catch (e: unknown) {
@@ -103,9 +114,10 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
         if (!song) return `没有找到 ID 为 ${id} 的歌曲。`
         const imageNode = await renderer.renderSongInfo(song)
         return await sendMaimaiOutput(ctx, session, config, imageNode, [
-          { text: 'minfo', command: `/minfo ${id}` },
-          { text: 'ginfo', command: `/ginfo ${id}` },
-          { text: '随机抽歌', command: '/随歌' }
+          { text: '单曲成绩', command: `/minfo ${id}` },
+          { text: '谱面统计', command: `/ginfo ${id}` },
+          { text: '查别名', command: `/查看别名 ${id}` },
+          { text: '分数线', command: `/分数线 紫${id} 100` }
         ])
       } catch (e: unknown) {
         return `查询出错：${formatMaimaiError(e)}`
@@ -127,8 +139,9 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
         const imageNode = await renderer.renderSongInfo(randomSong)
         return await sendMaimaiOutput(ctx, session, config, imageNode, [
           { text: '再来一首', command: '/随歌' },
-          { text: '查询 B50', command: '/b50' },
-          { text: '查曲', command: '/查歌 ' }
+          { text: '单曲成绩', command: `/minfo ${randomSong.id}` },
+          { text: '谱面统计', command: `/ginfo ${randomSong.id}` },
+          { text: '查别名', command: `/查看别名 ${randomSong.id}` }
         ])
       } catch (e: unknown) {
         return `随机抽歌失败：${formatMaimaiError(e)}`
@@ -175,14 +188,20 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
 
         results.sort((a, b) => a.ds - b.ds || a.id - b.id)
         const { pageItems, page: curPage, totalPages } = slicePage(results, page)
-        let msg = `定数 ${ds1}${ds1 !== ds2 ? `~${ds2}` : ''} 的乐曲 (共${results.length}首，第 ${curPage}/${totalPages} 页)：\n`
-        for (const r of pageItems) {
-          msg += `${r.id}. ${r.title} [${r.type} ${r.diff}] ${r.ds}\n`
-        }
+        const output = buildClickableList(
+          `定数 ${ds1}${ds1 !== ds2 ? `~${ds2}` : ''} 的乐曲（共 ${results.length} 首，第 ${curPage}/${totalPages} 页）：`,
+          pageItems.map(r => ({
+            label: `#${r.id} ${r.title}`,
+            suffix: `[${r.type} ${r.diff}] ${r.ds}`,
+            command: `/id ${r.id}`,
+          })),
+          totalPages > 1 ? `发送「定数查歌 ${range} p<页码>」翻页。` : undefined,
+          '点击曲名即可直接查看谱面详情'
+        )
 
-        return await sendMaimaiOutput(ctx, session, config, msg, [
-          ...(curPage > 1 ? [{ text: '上一页', command: `/定数查歌 ${range} ${curPage - 1}` }] : []),
-          ...(curPage < totalPages ? [{ text: '下一页', command: `/定数查歌 ${range} ${curPage + 1}` }] : []),
+        return await sendMaimaiOutput(ctx, session, config, output, [
+          ...(curPage > 1 ? [{ text: '上一页', command: `/定数查歌 ${range} p${curPage - 1}` }] : []),
+          ...(curPage < totalPages ? [{ text: '下一页', command: `/定数查歌 ${range} p${curPage + 1}` }] : []),
           { text: '🔍 ID查歌', command: '/id ' },
         ])
       } catch (e: unknown) {
@@ -216,14 +235,20 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
         if (!results || results.length === 0) return '没有找到该BPM范围内的乐曲。'
 
         const { pageItems, page: curPage, totalPages } = slicePage(results, page)
-        let msg = `BPM ${bpm1}~${bpm2} 的乐曲 (共${results.length}首，第 ${curPage}/${totalPages} 页)：\n`
-        for (const s of pageItems) {
-          msg += `${s.id}. ${s.title} (BPM ${s.bpm})\n`
-        }
+        const output = buildClickableList(
+          `BPM ${bpm1}~${bpm2} 的乐曲（共 ${results.length} 首，第 ${curPage}/${totalPages} 页）：`,
+          pageItems.map(s => ({
+            label: `#${s.id} ${s.title}`,
+            suffix: `(BPM ${s.bpm})`,
+            command: `/id ${s.id}`,
+          })),
+          totalPages > 1 ? `发送「bpm查歌 ${range} p<页码>」翻页。` : undefined,
+          '点击曲名即可直接查看谱面详情'
+        )
 
-        return await sendMaimaiOutput(ctx, session, config, msg, [
-          ...(curPage > 1 ? [{ text: '上一页', command: `/bpm查歌 ${range} ${curPage - 1}` }] : []),
-          ...(curPage < totalPages ? [{ text: '下一页', command: `/bpm查歌 ${range} ${curPage + 1}` }] : []),
+        return await sendMaimaiOutput(ctx, session, config, output, [
+          ...(curPage > 1 ? [{ text: '上一页', command: `/bpm查歌 ${range} p${curPage - 1}` }] : []),
+          ...(curPage < totalPages ? [{ text: '下一页', command: `/bpm查歌 ${range} p${curPage + 1}` }] : []),
           { text: '🔍 ID查歌', command: '/id ' },
         ])
       } catch (e: unknown) {
@@ -259,14 +284,20 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
         if (results.length === 0) return '没有找到该曲师的乐曲。'
 
         const { pageItems, page: curPage, totalPages } = slicePage(results, page)
-        let msg = `曲师「${name}」的乐曲 (共${results.length}首，第 ${curPage}/${totalPages} 页)：\n`
-        for (const s of pageItems) {
-          msg += `${s.id}. ${s.title} - ${s.artist}\n`
-        }
+        const output = buildClickableList(
+          `曲师「${name}」的乐曲（共 ${results.length} 首，第 ${curPage}/${totalPages} 页）：`,
+          pageItems.map(s => ({
+            label: `#${s.id} ${s.title}`,
+            suffix: `- ${s.artist}`,
+            command: `/id ${s.id}`,
+          })),
+          totalPages > 1 ? `发送「曲师查歌 ${name} p<页码>」翻页。` : undefined,
+          '点击曲名即可直接查看谱面详情'
+        )
 
-        return await sendMaimaiOutput(ctx, session, config, msg, [
-          ...(curPage > 1 ? [{ text: '上一页', command: `/曲师查歌 ${name} ${curPage - 1}` }] : []),
-          ...(curPage < totalPages ? [{ text: '下一页', command: `/曲师查歌 ${name} ${curPage + 1}` }] : []),
+        return await sendMaimaiOutput(ctx, session, config, output, [
+          ...(curPage > 1 ? [{ text: '上一页', command: `/曲师查歌 ${name} p${curPage - 1}` }] : []),
+          ...(curPage < totalPages ? [{ text: '下一页', command: `/曲师查歌 ${name} p${curPage + 1}` }] : []),
           { text: '🔍 ID查歌', command: '/id ' },
         ])
       } catch (e: unknown) {
@@ -315,14 +346,20 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
         if (results.length === 0) return '没有找到该谱师的谱面。'
 
         const { pageItems, page: curPage, totalPages } = slicePage(results, page)
-        let msg = `谱师「${name}」的谱面 (共${results.length}个，第 ${curPage}/${totalPages} 页)：\n`
-        for (const r of pageItems) {
-          msg += `${r.id}. ${r.title} [${r.type} ${r.diff}] - ${r.charter}\n`
-        }
+        const output = buildClickableList(
+          `谱师「${name}」的谱面（共 ${results.length} 个，第 ${curPage}/${totalPages} 页）：`,
+          pageItems.map(r => ({
+            label: `#${r.id} ${r.title}`,
+            suffix: `[${r.type} ${r.diff}] - ${r.charter}`,
+            command: `/id ${r.id}`,
+          })),
+          totalPages > 1 ? `发送「谱师查歌 ${name} p<页码>」翻页。` : undefined,
+          '点击曲名即可直接查看谱面详情'
+        )
 
-        return await sendMaimaiOutput(ctx, session, config, msg, [
-          ...(curPage > 1 ? [{ text: '上一页', command: `/谱师查歌 ${name} ${curPage - 1}` }] : []),
-          ...(curPage < totalPages ? [{ text: '下一页', command: `/谱师查歌 ${name} ${curPage + 1}` }] : []),
+        return await sendMaimaiOutput(ctx, session, config, output, [
+          ...(curPage > 1 ? [{ text: '上一页', command: `/谱师查歌 ${name} p${curPage - 1}` }] : []),
+          ...(curPage < totalPages ? [{ text: '下一页', command: `/谱师查歌 ${name} p${curPage + 1}` }] : []),
           { text: '🔍 ID查歌', command: '/id ' },
         ])
       } catch (e: unknown) {
@@ -336,31 +373,51 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
     .usage('输入一个别名，查找使用该别名的歌曲。单一结果直接显示详情，多结果显示列表。')
     .example('别名查歌 猫猫舞')
     .example('别名查歌 大蛇')
-    .action(async ({ session }, alias) => {
-      if (!session || !alias) return '请输入别名'
+    .action(async ({ session }, rawAlias) => {
+      if (!session || !rawAlias) return '请输入别名'
       try {
+        const rawTrimmed = rawAlias.trim()
+        const parsed = parsePagedQuery(rawTrimmed)
         const songsClient = await client.songs()
-        const results = await searchSongsByAlias(songsClient, alias)
+        let alias = parsed.query
+        let page = parsed.page
+        let results = !parsed.hasExplicitPage && parsed.page > 1
+          ? await searchSongsByAlias(songsClient, rawTrimmed)
+          : []
+        if (results.length > 0) {
+          alias = rawTrimmed
+          page = 1
+        } else {
+          results = await searchSongsByAlias(songsClient, alias)
+        }
         if (results.length === 0) return '没有找到使用该别名的歌曲。'
 
         if (results.length === 1) {
-          const imageNode = await renderer.renderSongInfo(results[0])
+          const song = results[0]
+          const imageNode = await renderer.renderSongInfo(song)
           return await sendMaimaiOutput(ctx, session, config, imageNode, [
-            { text: 'minfo', command: `/minfo ${results[0].id}` },
-            { text: '查询 B50', command: '/b50' }
+            { text: '单曲成绩', command: `/minfo ${song.id}` },
+            { text: '谱面统计', command: `/ginfo ${song.id}` },
+            { text: '查别名', command: `/查看别名 ${song.id}` },
+            { text: '查B50', command: '/b50' }
           ])
         }
 
-        let msg = `别名「${alias}」匹配到 ${results.length} 首歌曲：\n`
-        for (const s of results.slice(0, 10)) {
-          msg += `${s.id}. ${s.title}\n`
-        }
-        if (results.length > 10) msg += `\n...共 ${results.length} 首`
+        const { pageItems, page: curPage, totalPages } = slicePage(results, page)
+        const output = buildClickableList(
+          `别名「${alias}」匹配到 ${results.length} 首歌曲（第 ${curPage}/${totalPages} 页）：`,
+          pageItems.map(s => ({
+            label: `#${s.id} ${s.title}`,
+            command: `/id ${s.id}`,
+          })),
+          totalPages > 1 ? `发送「别名查歌 ${alias} p<页码>」翻页。` : undefined,
+          '点击曲名即可直接查看谱面详情'
+        )
 
-        return await sendMaimaiOutput(ctx, session, config, msg, [
+        return await sendMaimaiOutput(ctx, session, config, output, [
+          ...(curPage > 1 ? [{ text: '上一页', command: `/别名查歌 ${alias} p${curPage - 1}` }] : []),
+          ...(curPage < totalPages ? [{ text: '下一页', command: `/别名查歌 ${alias} p${curPage + 1}` }] : []),
           { text: '🔍 ID查歌', command: '/id ' },
-          { text: '📝 查看别名', command: '/查看别名 ' },
-          { text: '🎯 B50', command: '/b50' }
         ])
       } catch (e: unknown) {
         return `查询失败：${formatMaimaiError(e)}`

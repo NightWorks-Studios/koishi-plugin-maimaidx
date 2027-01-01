@@ -3,7 +3,7 @@ import { Config } from '../config'
 import { MaimaiClient, Song, SongType } from 'maimai.js'
 import { Renderer } from '../renderer'
 import { Fetcher, formatMaimaiError } from '../fetcher'
-import { sendMaimaiOutput } from '../utils/qq'
+import { sendMaimaiOutput, buildClickableList } from '../utils/qq'
 import { diffs, getFcRank } from '../data/constants'
 import type { PlateTableItem } from '../renderer/plate-table'
 
@@ -162,25 +162,29 @@ export function applyTableCommands(ctx: Context, config: Config, client: MaimaiC
         const totalCount = all?.length || 0
         const remainCount = remained?.length || 0
 
-        let msg = `「${plateStr}」牌子进度：${clearCount}/${totalCount}\n`
+        const plateButtons = [
+          { text: '🖼️ 牌子完成表', command: `/牌子完成表 ${plateStr}` },
+          { text: '🎯 查B50', command: '/b50' }
+        ]
         if (remainCount > 0) {
-          msg += `\n剩余 ${remainCount} 首未完成：\n`
-          const showRemained = remained.slice(0, 30)
-          for (const item of showRemained) {
-            if (item.song) {
-              msg += `${item.song.id}. ${item.song.title}\n`
-            }
-          }
-          if (remainCount > 30) msg += `\n...共 ${remainCount} 首未完成`
-        } else {
-          msg += '\n恭喜！已全部完成！'
+          const items = remained
+            .slice(0, 30)
+            .filter((item: any) => Boolean(item.song))
+            .map((item: any) => ({
+              label: `#${item.song.id} ${item.song.title}`,
+              command: `/minfo ${item.song.id}`,
+            }))
+          const footer = remainCount > 30 ? `...共 ${remainCount} 首未完成` : undefined
+          const output = buildClickableList(
+            `「${plateStr}」牌子进度：${clearCount}/${totalCount}\n剩余 ${remainCount} 首未完成：`,
+            items,
+            footer,
+            footer ? `${footer}（点击曲名查看单曲成绩）` : '点击曲名即可查看单曲成绩'
+          )
+          return await sendMaimaiOutput(ctx, session, config, output, plateButtons)
         }
 
-        return await sendMaimaiOutput(ctx, session, config, msg, [
-          { text: '🖼️ 牌子完成表', command: `/牌子完成表 ${plateStr}` },
-          { text: '查询 B50', command: '/b50' },
-          { text: '定数表', command: '/定数表 ' }
-        ])
+        return await sendMaimaiOutput(ctx, session, config, `「${plateStr}」牌子进度：${clearCount}/${totalCount}\n\n恭喜！已全部完成！`, plateButtons)
       } catch (e: unknown) {
         return `查询牌子进度失败：${formatMaimaiError(e)}`
       }
@@ -293,23 +297,27 @@ export function applyTableCommands(ctx: Context, config: Config, client: MaimaiC
         }
 
         const clearedCount = total - notCleared.length
-        let msg = `等级 ${level} ${targetRate.toUpperCase()} 进度：${clearedCount}/${total}\n`
-        if (notCleared.length > 0) {
-          msg += `\n剩余 ${notCleared.length} 首未达成：\n`
-          const show = notCleared.slice(0, 30)
-          for (const r of show) {
-            msg += `${r.id}. ${r.title} [${r.type} ${r.diff}]${r.achv ? ` (${r.achv.toFixed(4)}%)` : ''}\n`
-          }
-          if (notCleared.length > 30) msg += `\n...共 ${notCleared.length} 首`
-        } else {
-          msg += '\n恭喜！已全部达成！'
-        }
-
-        return await sendMaimaiOutput(ctx, session, config, msg, [
+        const lvlButtons = [
           { text: '📊 定数表', command: `/定数表 ${level}` },
           { text: '📋 完成表', command: `/完成表 ${level}` },
-          { text: '🎯 B50', command: '/b50' }
-        ])
+          { text: '🎯 查B50', command: '/b50' }
+        ]
+        if (notCleared.length > 0) {
+          const footer = notCleared.length > 30 ? `...共 ${notCleared.length} 首未达成` : undefined
+          const output = buildClickableList(
+            `等级 ${level} ${targetRate.toUpperCase()} 进度：${clearedCount}/${total}\n剩余 ${notCleared.length} 首未达成：`,
+            notCleared.slice(0, 30).map(r => ({
+              label: `#${r.id} ${r.title}`,
+              suffix: `[${r.type} ${r.diff}]${r.achv ? ` (${r.achv.toFixed(4)}%)` : ''}`,
+              command: `/minfo ${r.id}`,
+            })),
+            footer,
+            footer ? `${footer}（点击曲名查看单曲成绩）` : '点击曲名即可查看单曲成绩'
+          )
+          return await sendMaimaiOutput(ctx, session, config, output, lvlButtons)
+        }
+
+        return await sendMaimaiOutput(ctx, session, config, `等级 ${level} ${targetRate.toUpperCase()} 进度：${clearedCount}/${total}\n\n恭喜！已全部达成！`, lvlButtons)
       } catch (e: unknown) {
         return `查询等级进度失败：${formatMaimaiError(e)}`
       }

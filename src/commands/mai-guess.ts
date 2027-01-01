@@ -146,9 +146,14 @@ export function applyGuessCommands(ctx: Context, config: Config, client: MaimaiC
       guessSessions.delete(key); guessLastEnd.set(key, Date.now())
       const imageNode = await renderer.renderSongInfo(song)
       return await sendMaimaiOutput(ctx, session, config, imageNode, [
-        { text: '🎵 再来猜歌', command: '/猜歌' },
-        { text: '🖼️ 猜曲绘', command: '/猜曲绘' },
-        { text: '🎯 B50', command: '/b50' }
+        [
+          { text: '📝 单曲成绩', command: `/minfo ${song.id}` },
+          { text: '🏷️ 查别名', command: `/查看别名 ${song.id}` }
+        ],
+        [
+          { text: '🎵 再来猜歌', command: '/猜歌' },
+          { text: '🖼️ 猜曲绘', command: '/猜曲绘' }
+        ]
       ])
     })
 
@@ -202,8 +207,14 @@ export function applyGuessCommands(ctx: Context, config: Config, client: MaimaiC
       guessSessions.delete(key); guessLastEnd.set(key, Date.now())
       const imageNode = await renderer.renderSongInfo(song)
       await sendMaimaiOutput(ctx, session, config, imageNode, [
-        { text: '🎵 再来猜歌', command: '/猜歌' },
-        { text: '🖼️ 猜曲绘', command: '/猜曲绘' }
+        [
+          { text: '📝 单曲成绩', command: `/minfo ${song.id}` },
+          { text: '🏷️ 查别名', command: `/查看别名 ${song.id}` }
+        ],
+        [
+          { text: '🎵 再来猜歌', command: '/猜歌' },
+          { text: '🖼️ 猜曲绘', command: '/猜曲绘' }
+        ]
       ])
       return next()
     }
@@ -222,9 +233,14 @@ export function applyGuessCommands(ctx: Context, config: Config, client: MaimaiC
       await session.send(`恭喜回答正确！用时 ${elapsed} 秒，使用了 ${gs.hints} 次提示`)
       const imageNode = await renderer.renderSongInfo(song)
       await sendMaimaiOutput(ctx, session, config, imageNode, [
-        { text: '🎵 再来猜歌', command: '/猜歌' },
-        { text: '🖼️ 猜曲绘', command: '/猜曲绘' },
-        { text: '🎯 B50', command: '/b50' }
+        [
+          { text: '📝 单曲成绩', command: `/minfo ${song.id}` },
+          { text: '🏷️ 查别名', command: `/查看别名 ${song.id}` }
+        ],
+        [
+          { text: '🎵 再来猜歌', command: '/猜歌' },
+          { text: '🖼️ 猜曲绘', command: '/猜曲绘' }
+        ]
       ])
       return
     }
