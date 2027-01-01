@@ -3,7 +3,7 @@ import { Config } from '../config'
 import { MaimaiClient } from 'maimai.js'
 import { Renderer } from '../renderer'
 import { formatMaimaiError } from '../fetcher'
-import { sendMaimaiOutput } from '../utils/qq'
+import { sendMaimaiOutput, buildClickableList } from '../utils/qq'
 import { findSongByKeyword } from '../utils/song-lookup'
 
 export function applyAliasCommands(ctx: Context, config: Config, client: MaimaiClient, renderer: Renderer) {
@@ -20,11 +20,16 @@ export function applyAliasCommands(ctx: Context, config: Config, client: MaimaiC
         const lookup = await findSongByKeyword(songsClient, keyword)
         if (!lookup.exact) {
           if (lookup.candidates.length > 1) {
-            let msg = '找到多首匹配歌曲，请使用ID查询：\n'
-            for (const s of lookup.candidates.slice(0, 10)) msg += `${s.id}. ${s.title}\n`
-            return await sendMaimaiOutput(ctx, session, config, msg.trim(), [
+            const output = buildClickableList(
+              '找到多首匹配歌曲，点击或使用 ID 查询：',
+              lookup.candidates.slice(0, 10).map(s => ({
+                label: `#${s.id} ${s.title}`,
+                command: `/查看别名 ${s.id}`,
+              }))
+            )
+            return await sendMaimaiOutput(ctx, session, config, output, [
               { text: '🔍 ID查歌', command: '/id ' },
-              { text: '📝 查看别名', command: '/查看别名 ' }
+              { text: '🔎 查歌', command: '/查歌 ' }
             ])
           }
           return '未找到曲目'
@@ -38,9 +43,9 @@ export function applyAliasCommands(ctx: Context, config: Config, client: MaimaiC
         msg += aliases.join('、')
 
         return await sendMaimaiOutput(ctx, session, config, msg, [
-          { text: '📋 查歌详情', command: `/id ${song.id}` },
-          { text: '📝 我的成绩', command: `/minfo ${song.id}` },
-          { text: '🎯 B50', command: '/b50' }
+          { text: '📋 曲目详情', command: `/id ${song.id}` },
+          { text: '📝 单曲成绩', command: `/minfo ${song.id}` },
+          { text: '🌐 谱面统计', command: `/ginfo ${song.id}` }
         ])
       } catch (e: unknown) {
         return `查询别名失败：${formatMaimaiError(e)}`

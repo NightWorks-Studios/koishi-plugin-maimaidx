@@ -3,7 +3,7 @@ import { Config } from '../config'
 import { MaimaiClient, PlayerBests, ScoreExtend, SongType, current_version, all_versions } from 'maimai.js'
 import { Renderer } from '../renderer'
 import { Fetcher, formatMaimaiError } from '../fetcher'
-import { sendMaimaiOutput } from '../utils/qq'
+import { sendMaimaiOutput, buildClickableList } from '../utils/qq'
 import { computeScoreFromDsAndAchv, diffs, getFcRank } from '../data/constants'
 import { findSongByKeyword, getPrimaryDifficulties } from '../utils/song-lookup'
 
@@ -106,10 +106,16 @@ export function applyScoreCommands(ctx: Context, config: Config, client: MaimaiC
         const { player, bests } = await fetcher.getBests(session, targetQQ, targetUsername)
         const imageNode = await renderer.renderB50(player, bests, 'BEST 50')
         return await sendMaimaiOutput(ctx, session, config, imageNode, [
-          { text: '📊 底力分析', command: '/底力分析' },
-          { text: '✨ AP50', command: '/ap50' },
-          { text: '🎲 随机抽歌', command: '/随歌' },
-          { text: '🏆 我的排名', command: '/我的排名' }
+          [
+            { text: '📊 底力分析', command: '/底力分析' },
+            { text: '🏆 我的排名', command: '/我的排名' }
+          ],
+          [
+            { text: '✨ AP50', command: '/ap50' },
+            { text: '🔥 FC50', command: '/fc50' },
+            { text: '💎 DX50', command: '/dx50' },
+            { text: '🎯 锁分50', command: '/achv50' }
+          ]
         ])
       } catch (e: unknown) {
         return `查询失败：${formatMaimaiError(e)}`
@@ -144,6 +150,7 @@ export function applyScoreCommands(ctx: Context, config: Config, client: MaimaiC
           return await sendMaimaiOutput(ctx, session, config, imageNode, [
             { text: '🎯 标准 B50', command: '/b50' },
             { text: '📊 底力分析', command: '/底力分析' },
+            { text: '🏆 我的排名', command: '/我的排名' }
           ])
         } catch (e: unknown) {
           return `查询 ${v.title} 失败：${formatMaimaiError(e)}`
@@ -188,9 +195,15 @@ export function applyScoreCommands(ctx: Context, config: Config, client: MaimaiC
         const lookup = await findSongByKeyword(songs, keyword)
         if (!lookup.exact) {
           if (lookup.candidates.length > 1) {
-            let msg = '找到相同别名的曲目，请使用以下ID查询：\n'
-            for (const s of lookup.candidates.slice(0, 10)) msg += `${s.id}：${s.title}\n`
-            return await sendMaimaiOutput(ctx, session, config, msg.trim(), [
+            const output = buildClickableList(
+              '找到多首匹配曲目，点击即可查询单曲成绩：',
+              lookup.candidates.slice(0, 10).map(s => ({
+                label: `#${s.id} ${s.title}`,
+                command: `/minfo ${s.id}`,
+              }))
+            )
+            return await sendMaimaiOutput(ctx, session, config, output, [
+              { text: '📝 单曲成绩', command: '/minfo ' },
               { text: '🔍 ID查歌', command: '/id ' }
             ])
           }
@@ -203,10 +216,15 @@ export function applyScoreCommands(ctx: Context, config: Config, client: MaimaiC
 
         const imageNode = await renderer.renderMinfo(song, songScores)
         return await sendMaimaiOutput(ctx, session, config, imageNode, [
-          { text: '🌐 全服统计', command: `/ginfo ${song.id}` },
-          { text: '📋 查歌详情', command: `/id ${song.id}` },
-          { text: '📈 分数线', command: `/分数线 紫${song.id} 100` },
-          { text: '🎯 B50', command: '/b50' }
+          [
+            { text: '🌐 谱面统计', command: `/ginfo ${song.id}` },
+            { text: '📋 曲目详情', command: `/id ${song.id}` },
+            { text: '🏷️ 查别名', command: `/查看别名 ${song.id}` }
+          ],
+          [
+            { text: '📈 分数线', command: `/分数线 紫${song.id} 100` },
+            { text: '🎯 查B50', command: '/b50' }
+          ]
         ])
       } catch (e: unknown) {
         return `查询失败：${formatMaimaiError(e)}`
@@ -238,9 +256,16 @@ export function applyScoreCommands(ctx: Context, config: Config, client: MaimaiC
         const lookup = await findSongByKeyword(songs, searchKey)
         if (!lookup.exact) {
           if (lookup.candidates.length > 1) {
-            let msg = '找到相同别名的曲目，请使用以下ID查询：\n'
-            for (const s of lookup.candidates.slice(0, 10)) msg += `${s.id}：${s.title}\n`
-            return await sendMaimaiOutput(ctx, session, config, msg.trim(), [
+            const diffPrefix = '绿黄红紫白'[levelIndex] || '紫'
+            const output = buildClickableList(
+              '找到多首匹配曲目，点击即可查询谱面统计：',
+              lookup.candidates.slice(0, 10).map(s => ({
+                label: `#${s.id} ${s.title}`,
+                command: `/ginfo ${diffPrefix}${s.id}`,
+              }))
+            )
+            return await sendMaimaiOutput(ctx, session, config, output, [
+              { text: '🌐 谱面统计', command: '/ginfo ' },
               { text: '🔍 ID查歌', command: '/id ' }
             ])
           }
@@ -264,10 +289,12 @@ export function applyScoreCommands(ctx: Context, config: Config, client: MaimaiC
           `▸ 标准差：${stats.stdev_achievements !== undefined ? stats.stdev_achievements.toFixed(2) : '-'}`
         ].join('\n')
 
+        const diffChar = '绿黄红紫白'[levelIndex] || '紫'
         return await sendMaimaiOutput(ctx, session, config, info, [
-          { text: '📝 我的成绩', command: `/minfo ${song.id}` },
-          { text: '📋 查歌详情', command: `/id ${song.id}` },
-          { text: '🎯 B50', command: '/b50' }
+          { text: '📝 单曲成绩', command: `/minfo ${song.id}` },
+          { text: '📋 曲目详情', command: `/id ${song.id}` },
+          { text: '📈 分数线', command: `/分数线 ${diffChar}${song.id} 100` },
+          { text: '🏷️ 查别名', command: `/查看别名 ${song.id}` }
         ])
       } catch (e: unknown) {
         return `查询失败：${formatMaimaiError(e)}`
@@ -365,9 +392,9 @@ export function applyScoreCommands(ctx: Context, config: Config, client: MaimaiC
         ].join('\n')
 
         return await sendMaimaiOutput(ctx, session, config, msg, [
-          { text: '📝 我的成绩', command: `/minfo ${chartId}` },
-          { text: '🌐 全服统计', command: `/ginfo ${levelLabels[levelIndex]}${chartId}` },
-          { text: '📋 查歌', command: `/id ${chartId}` }
+          { text: '📝 单曲成绩', command: `/minfo ${chartId}` },
+          { text: '🌐 谱面统计', command: `/ginfo ${levelLabels[levelIndex]}${chartId}` },
+          { text: '📋 曲目详情', command: `/id ${chartId}` }
         ])
       } catch (e: unknown) {
         return `查询失败：${formatMaimaiError(e)}`

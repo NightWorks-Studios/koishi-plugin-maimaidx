@@ -42,7 +42,7 @@ export function renderSongInfoHtml(song: Song, renderer: Renderer): string {
       const totalNotes = diff.tap_num + diff.hold_num + diff.slide_num + diff.touch_num + diff.break_num
 
       layoutHtml += `
-        <div style="position:absolute; left:118px; top:${y + 3}px; color:#fff; font-size:23px; white-space:nowrap; font-family:Torus; transform:translate(-50%, -50%); line-height:1;">${escapeHtml(diff.level)}(${diff.level_value})</div>
+        <div style="position:absolute; left:184px; top:${y + 3}px; color:#fff; font-size:21px; max-width:128px; text-align:center; white-space:nowrap; font-family:Torus; transform:translate(-50%, -50%); line-height:1;">${escapeHtml(diff.level)}(${diff.level_value})</div>
         <div style="position:absolute; left:315px; top:${y}px; color:${defaultColor}; font-size:30px; font-family:Torus; transform:translate(-50%, -50%); line-height:1;">${diff.curve ? diff.curve.fit_level_value?.toFixed(2) || '-' : '-'}</div>
         <div style="position:absolute; left:437px; top:${y}px; color:${defaultColor}; font-size:30px; font-family:Torus; transform:translate(-50%, -50%); line-height:1;">${totalNotes}</div>
         <div style="position:absolute; left:556px; top:${y}px; color:${defaultColor}; font-size:30px; font-family:Torus; transform:translate(-50%, -50%); line-height:1;">${diff.tap_num}</div>

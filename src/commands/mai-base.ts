@@ -5,7 +5,7 @@ import { Renderer } from '../renderer'
 import { Fetcher, formatMaimaiError } from '../fetcher'
 import { qqhash } from '../utils/hash'
 import { wm_list } from '../data/constants'
-import { sendMaimaiOutput } from '../utils/qq'
+import { sendMaimaiOutput, qqInlineLink } from '../utils/qq'
 import { getPrimaryDifficulties, getChartGroups } from '../utils/song-lookup'
 
 export function applyBaseCommands(ctx: Context, config: Config, client: MaimaiClient, renderer: Renderer, fetcher: Fetcher) {
@@ -249,17 +249,31 @@ export function applyBaseCommands(ctx: Context, config: Config, client: MaimaiCl
           hv >>= 2
         }
 
-        let msg = `今日人品值：${rp}\n`
+        const goodList: string[] = []
+        const badList: string[] = []
         for (let i = 0; i < 11; i++) {
-          if (wmValues[i] === 3) msg += `宜 ${wm_list[i]}\n`
-          else if (wmValues[i] === 0) msg += `忌 ${wm_list[i]}\n`
+          if (wmValues[i] === 3) goodList.push(wm_list[i])
+          else if (wmValues[i] === 0) badList.push(wm_list[i])
         }
 
         const music = allSongs[seed % allSongs.length]
         const { list: primaryDiffs } = getPrimaryDifficulties(music)
         const ds = primaryDiffs.map(d => d.level_value).join('/')
 
-        msg += `${config.botName} 提醒您：打机时不要大力拍打或滑动哦\n今日推荐歌曲：\nID.${music.id} - ${music.title}\n${ds}`
+        const headLines = [
+          `今日人品值：${rp}`,
+          ...(goodList.length > 0 ? [`宜：${goodList.join('、')}`] : []),
+          ...(badList.length > 0 ? [`忌：${badList.join('、')}`] : []),
+          `${config.botName} 提醒您：打机时不要大力拍打或滑动哦`,
+          '',
+          '今日推荐歌曲：',
+        ]
+        const textMsg = [...headLines, `ID.${music.id} - ${music.title}`, ds].join('\n')
+        const mdMsg = [
+          ...headLines,
+          qqInlineLink(`ID.${music.id} - ${music.title}`, `/id ${music.id}`),
+          ds,
+        ].join('\n')
 
         const coverDataUri = renderer.getCoverUrl(music.id)
         let coverBuffer: Buffer | undefined
@@ -268,10 +282,11 @@ export function applyBaseCommands(ctx: Context, config: Config, client: MaimaiCl
           coverBuffer = Buffer.from(b64, 'base64')
         }
 
-        return await sendMaimaiOutput(ctx, session, config, msg, [
-          { text: '查询 B50', command: '/b50' },
-          { text: '随机抽歌', command: '/随歌' },
-          { text: '查歌', command: '/查歌 ' }
+        return await sendMaimaiOutput(ctx, session, config, { text: textMsg, markdown: mdMsg }, [
+          { text: '推荐曲详情', command: `/id ${music.id}` },
+          { text: '单曲成绩', command: `/minfo ${music.id}` },
+          { text: '查B50', command: '/b50' },
+          { text: '随机抽歌', command: '/随歌' }
         ], coverBuffer)
       } catch (e: unknown) {
         return `获取今日运势失败：${formatMaimaiError(e)}`
@@ -327,8 +342,9 @@ export function applyBaseCommands(ctx: Context, config: Config, client: MaimaiCl
         const imageNode = await renderer.renderSongInfo(randomSong)
         return await sendMaimaiOutput(ctx, session, config, imageNode, [
           { text: '再来一首', command: `/来个 ${condition}` },
-          { text: '查询 B50', command: '/b50' },
-          { text: '查歌', command: '/查歌 ' }
+          { text: '单曲成绩', command: `/minfo ${randomSong.id}` },
+          { text: '谱面统计', command: `/ginfo ${randomSong.id}` },
+          { text: '查别名', command: `/查看别名 ${randomSong.id}` }
         ])
       } catch (e: unknown) {
         return `随机歌曲失败：${formatMaimaiError(e)}`
@@ -369,7 +385,8 @@ export function applyBaseCommands(ctx: Context, config: Config, client: MaimaiCl
         return await sendMaimaiOutput(ctx, session, config, imageNode, [
           ...(pageNum > 1 ? [{ text: '上一页', command: `/查看排名 ${pageNum - 1}` }] : []),
           ...(pageNum < totalPages ? [{ text: '下一页', command: `/查看排名 ${pageNum + 1}` }] : []),
-          { text: '我的排名', command: '/我的排名' }
+          { text: '我的排名', command: '/我的排名' },
+          { text: '查B50', command: '/b50' }
         ])
       } catch (e: unknown) {
         return `获取排行榜失败：${formatMaimaiError(e)}`
