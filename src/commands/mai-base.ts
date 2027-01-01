@@ -148,7 +148,10 @@ export function applyBaseCommands(ctx: Context, config: Config, client: MaimaiCl
             new PlayerIdentifier({ access_token: token.access_token, auth_type: 'oauth' }),
             fetcher.df
           )
-          if (typeof profile?.username === 'string') resolvedUsername = profile.username.trim()
+          const candidateName = typeof profile?.name === 'string' && profile.name.trim()
+            ? profile.name
+            : profile?.username
+          if (typeof candidateName === 'string') resolvedUsername = candidateName.trim()
         } catch {
           // OAuth 资料拉取失败不阻塞绑定流程
         }
