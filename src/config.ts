@@ -4,11 +4,18 @@ export interface Config {
   defaultSource: 'diving_fish' | 'lxns'
   fallbackSource: 'diving_fish' | 'lxns' | 'none'
   dfToken?: string
+  dfClientId?: string
+  dfClientSecret?: string
+  dfOAuthScope: string
   lxnsToken?: string
+  lxnsClientId?: string
+  lxnsClientSecret?: string
+  lxnsRedirectUri?: string
   wechatToken?: string
   botName: string
   customWatermark: string
   staticAssetPath: string
+  onlineCoverFallback: boolean
   yuzuAliasWhitelist: boolean
   maimaiProberProxy?: string
   enableAliasPush: boolean
@@ -24,14 +31,21 @@ export const Config: Schema<Config> = Schema.intersect([
     fallbackSource: Schema.union(['diving_fish', 'lxns', 'none']).default('lxns').description('全局默认源失效时的降级兜底数据源'),
   }).description('多源数据设置'),
   Schema.object({
-    dfToken: Schema.string().role('secret').description('查分器 Token (DivingFish) [必须填写以完全使用水鱼功能]'),
-    lxnsToken: Schema.string().role('secret').description('落雪开发者 Token (LXNS) [必须填写以完全使用落雪功能]'),
+    dfToken: Schema.string().role('secret').description('水鱼旧版 Developer-Token（已逐步下线，仅作兼容保留，推荐使用下方 OAuth 2.0）'),
+    dfClientId: Schema.string().description('水鱼 OAuth 2.0 Client ID（用于设备码授权与 on-behalf-of 换取用户 Token）'),
+    dfClientSecret: Schema.string().role('secret').description('水鱼 OAuth 2.0 Client Secret（保密客户端用于 on-behalf-of 自动换取 Token）'),
+    dfOAuthScope: Schema.string().default('prober:read:records prober:read:profile').description('水鱼 OAuth 2.0 申请权限范围 (scope)'),
+    lxnsToken: Schema.string().role('secret').description('落雪开发者 Token (LXNS Developer API，用于按 QQ/好友码查询)'),
+    lxnsClientId: Schema.string().description('落雪 OAuth 2.0 Client ID（可选，用于用户授权绑定）'),
+    lxnsClientSecret: Schema.string().role('secret').description('落雪 OAuth 2.0 Client Secret（可选）'),
+    lxnsRedirectUri: Schema.string().description('落雪 OAuth 2.0 回调地址 Redirect URI（可选）'),
     wechatToken: Schema.string().role('secret').description('如果支持设置全局微信登录缓存，可写在此处。无则留空。')
-  }).description('鉴权密钥'),
+  }).description('鉴权密钥与 OAuth 2.0'),
   Schema.object({
     botName: Schema.string().default('Bot').description('海报底部渲染显示的 Bot 名称。'),
     customWatermark: Schema.string().default('Designed by Yuri-YuzuChaN & BlueDeer233.').description('自定义海报底部的作者署名/水印信息。'),
     staticAssetPath: Schema.string().default('file:///D:/koishi/data/maimaidx/').description('本地 Maimai 图片和字体资源的根目录绝对路径 URL（必须包含 `mai/pic` 等文件夹）。'),
+    onlineCoverFallback: Schema.boolean().default(true).description('本地缺少曲绘封面时，是否自动回退到水鱼/落雪官方在线曲绘 URL。'),
   }).description('渲染与文件配置'),
   Schema.object({
     yuzuAliasWhitelist: Schema.boolean().default(false).description('是否在查歌时使用 Yuzu 别名白名单模式'),

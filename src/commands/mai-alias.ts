@@ -2,7 +2,9 @@ import { Context } from 'koishi'
 import { Config } from '../config'
 import { MaimaiClient } from 'maimai.js'
 import { Renderer } from '../renderer'
+import { formatMaimaiError } from '../fetcher'
 import { sendMaimaiOutput } from '../utils/qq'
+import { findSongByKeyword } from '../utils/song-lookup'
 
 export function applyAliasCommands(ctx: Context, config: Config, client: MaimaiClient, renderer: Renderer) {
   // 查看别名
@@ -15,28 +17,20 @@ export function applyAliasCommands(ctx: Context, config: Config, client: MaimaiC
       if (!session || !keyword) return '请输入曲目ID或曲名'
       try {
         const songsClient = await client.songs()
-        let song: any = null
-
-        if (/^\d+$/.test(keyword.trim())) {
-          song = await songsClient.by_id(Number(keyword.trim()))
-        }
-        if (!song) song = await songsClient.by_title(keyword.trim())
-        if (!song) {
-          const aliasList: any[] = await songsClient.by_alias(keyword.trim()) as any
-          if (aliasList && aliasList.length === 1) song = aliasList[0]
-          else if (aliasList && aliasList.length > 1) {
+        const lookup = await findSongByKeyword(songsClient, keyword)
+        if (!lookup.exact) {
+          if (lookup.candidates.length > 1) {
             let msg = '找到多首匹配歌曲，请使用ID查询：\n'
-            for (const s of aliasList.slice(0, 10)) msg += `${s.id}. ${s.title}\n`
+            for (const s of lookup.candidates.slice(0, 10)) msg += `${s.id}. ${s.title}\n`
             return await sendMaimaiOutput(ctx, session, config, msg.trim(), [
               { text: '🔍 ID查歌', command: '/id ' },
               { text: '📝 查看别名', command: '/查看别名 ' }
             ])
           }
+          return '未找到曲目'
         }
 
-        if (!song) return '未找到曲目'
-
-        // 获取别名列表
+        const song = lookup.exact
         const aliases = song.aliases || []
         if (aliases.length === 0) return `${song.title} (ID: ${song.id}) 暂无别名记录。`
 
@@ -48,8 +42,8 @@ export function applyAliasCommands(ctx: Context, config: Config, client: MaimaiC
           { text: '📝 我的成绩', command: `/minfo ${song.id}` },
           { text: '🎯 B50', command: '/b50' }
         ])
-      } catch (e: any) {
-        return `查询别名失败: ${e.message}`
+      } catch (e: unknown) {
+        return `查询别名失败：${formatMaimaiError(e)}`
       }
     })
 
