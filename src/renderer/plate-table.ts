@@ -267,11 +267,11 @@ ${native.fontCss}
 <body class="${native.bgStyle}">
   ${native.backdropHtml}
   <div class="native-content">
-  <div class="header" style="gap:16px;">
+  <div class="${native.enabled ? 'native-sky-header' : 'header'}" style="gap:16px;">
     ${native.logoHtml}
     ${plateBannerHtml}
     <div>
-      <div class="title">「${plateName}」牌子完成表</div>
+      <div class="title ${native.enabled ? 'native-title-stroke' : ''}" style="${native.enabled ? 'font-size:38px;' : ''}">「${plateName}」牌子完成表</div>
       <div class="sub">${playerName ? `玩家：${playerName} · ` : ''}剩余 ${remainedCount} 首未完成（每组内未完成优先置前）</div>
     </div>
     <div class="progress-box">

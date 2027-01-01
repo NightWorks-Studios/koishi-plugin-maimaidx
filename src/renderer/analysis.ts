@@ -34,7 +34,7 @@ export function renderAnalysisHtml(
   const nativeRatingPlate = native.enabled && renderer.hasAsset(`mai/pic/${ratingIconName}`)
     ? `<div style="position:relative;width:186px;height:38px;margin-left:auto;">
         <img src="${renderer.getAssetUrl(`mai/pic/${ratingIconName}`)}" style="width:186px;height:38px;" />
-        ${String(bests.rating).padStart(5, '0').split('').map((ch, idx) => `<img src="${renderer.getAssetUrl(`mai/pic/UI_NUM_Drating_${ch}.png`)}" style="position:absolute;left:${82 + idx * 14.5}px;top:9px;width:16px;height:20px;" />`).join('')}
+        ${String(bests.rating).padStart(5, '0').split('').map((ch, idx) => `<img src="${renderer.getAssetUrl(`mai/pic/UI_NUM_Drating_${ch}.png`)}" style="position:absolute;left:${(93.81 + idx * 15.07).toFixed(2)}px;top:50%;transform:translate(-50%,-50%);width:15px;height:18px;" />`).join('')}
       </div>`
     : ''
   const all = [...b35, ...b15]
@@ -283,15 +283,15 @@ ${native.fontCss}
   ${native.backdropHtml}
   ${native.charaHtml}
   <div class="native-content">
-  <div class="header" style="${native.enabled ? 'padding-right:150px;' : ''}">
+  <div class="${native.enabled ? 'native-sky-header' : 'header'}" style="${native.enabled ? 'padding-right:158px;' : ''}">
     <div style="display:flex;align-items:center;gap:16px;">
       ${native.logoHtml}
     <div>
-      <div class="title">${displayName} · B50 底力分析</div>
-      <div class="sub">统计样本：B35 (${b35.length} 首) + B15 (${b15.length} 首) · 平均达成率 ${sAll.avgAchv.toFixed(4)}%</div>
+      <div class="title ${native.enabled ? 'native-title-stroke' : ''}">${displayName} · B50 底力分析</div>
+      <div class="${native.enabled ? 'native-sub-pill' : 'sub'}">统计样本：B35 (${b35.length} 首) + B15 (${b15.length} 首) · 平均达成率 ${sAll.avgAchv.toFixed(4)}%</div>
     </div>
     </div>
-    ${nativeRatingPlate ? `<div style="text-align:right;">${nativeRatingPlate}<div style="margin-top:6px;font-size:13px;font-weight:800;color:#4a55a8;">B35 ${bests.rating_b35} + B15 ${bests.rating_b15}</div></div>` : `<div class="rating-pill"><div class="rating-num">${bests.rating}</div><div class="rating-sub">B35 ${bests.rating_b35} + B15 ${bests.rating_b15}</div></div>`}
+    ${nativeRatingPlate ? `<div style="text-align:right;">${nativeRatingPlate}<div class="native-sub-pill" style="margin-top:6px;">B35 ${bests.rating_b35} + B15 ${bests.rating_b15}</div></div>` : `<div class="rating-pill"><div class="rating-num">${bests.rating}</div><div class="rating-sub">B35 ${bests.rating_b35} + B15 ${bests.rating_b15}</div></div>`}
   </div>
 
   <div class="kpi-row">

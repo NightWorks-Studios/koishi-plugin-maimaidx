@@ -133,12 +133,12 @@ ${native.fontCss}
   ${native.backdropHtml}
   ${native.charaHtml}
   <div class="native-content">
-  <div class="header" style="${native.enabled ? 'padding-right:150px;' : ''}">
+  <div class="${native.enabled ? 'native-sky-header' : 'header'}" style="${native.enabled ? 'padding-right:158px;' : ''}">
     <div style="display:flex;align-items:center;gap:16px;">
       ${native.logoHtml}
     <div>
-      <div class="title">maimai DX 全服 Rating 排行榜</div>
-      <div class="sub">数据源：DivingFish · 全服共 ${totalPlayers.toLocaleString()} 名玩家</div>
+      <div class="title ${native.enabled ? 'native-title-stroke' : ''}">maimai DX 全服 Rating 排行榜</div>
+      <div class="${native.enabled ? 'native-sub-pill' : 'sub'}">数据源：DivingFish · 全服共 ${totalPlayers.toLocaleString()} 名玩家</div>
     </div>
     </div>
     <div class="page-pill">第 ${page} / ${totalPages} 页</div>

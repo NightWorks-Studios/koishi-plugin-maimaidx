@@ -63,20 +63,97 @@ export function buildNativeThemeChrome(renderer: Renderer, width: number): Nativ
     z-index: 2;
   }
   .native-header-logo {
-    height: 68px;
+    height: 82px;
     width: auto;
     object-fit: contain;
     flex-shrink: 0;
+    filter: drop-shadow(0 3px 8px rgba(70, 85, 170, 0.25));
   }
   .native-chara {
     position: absolute;
-    right: 8px;
+    right: 12px;
     top: 4px;
-    height: 155px;
+    height: 162px;
     width: auto;
     pointer-events: none;
-    z-index: 3;
-    filter: drop-shadow(0 6px 12px rgba(50, 65, 130, 0.2));
+    z-index: 4;
+    filter: drop-shadow(0 6px 12px rgba(50, 65, 130, 0.22));
+  }
+  .native-sky-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 4px 12px 14px;
+    margin-bottom: 12px;
+  }
+  .native-title-stroke {
+    color: #7c81ff !important;
+    text-shadow:
+      3px 0 0 #fff, -3px 0 0 #fff, 0 3px 0 #fff, 0 -3px 0 #fff,
+      2px 2px 0 #fff, -2px -2px 0 #fff, 2px -2px 0 #fff, -2px 2px 0 #fff,
+      0 4px 10px rgba(78, 90, 185, 0.28);
+  }
+  .native-sub-pill {
+    display: inline-block;
+    margin-top: 6px;
+    padding: 4px 14px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.78);
+    border: 1.5px solid rgba(255, 255, 255, 0.95);
+    color: #5b64b8 !important;
+    font-size: 13px;
+    font-weight: 800;
+  }
+  body.native-theme .card,
+  body.native-theme .kpi,
+  body.native-theme .board {
+    background: linear-gradient(180deg, rgba(241, 241, 255, 0.80) 0%, rgba(251, 236, 252, 0.76) 100%) !important;
+    border: 2px solid rgba(255, 255, 255, 0.92) !important;
+    box-shadow: 0 8px 22px rgba(96, 108, 195, 0.16) !important;
+    backdrop-filter: blur(8px);
+  }
+  body.native-theme .card-title {
+    margin: -18px -20px 14px;
+    padding: 10px 20px;
+    border-radius: 14px 14px 0 0;
+    background: linear-gradient(90deg, #7c84f6, #a18af8);
+    color: #fff !important;
+    font-size: 16px;
+    letter-spacing: 0.5px;
+  }
+  body.native-theme .kpi-label {
+    color: #6b74c2 !important;
+  }
+  body.native-theme .kpi-val {
+    color: #5862c8 !important;
+  }
+  body.native-theme .floor-box,
+  body.native-theme .top-item {
+    background: rgba(255, 255, 255, 0.68) !important;
+    border: 1.5px solid rgba(255, 255, 255, 0.95) !important;
+  }
+  body.native-theme .row {
+    background: rgba(255, 255, 255, 0.72) !important;
+    border: 1.5px solid rgba(255, 255, 255, 0.92) !important;
+  }
+  body.native-theme .row:nth-child(even) {
+    background: rgba(246, 236, 252, 0.74) !important;
+  }
+  body.native-theme .row.highlight {
+    background: linear-gradient(90deg, rgba(255, 246, 206, 0.94), rgba(255, 236, 179, 0.92)) !important;
+    border-color: #ffb300 !important;
+  }
+  body.native-theme .group {
+    background: transparent !important;
+    box-shadow: none !important;
+    padding: 6px 4px !important;
+    margin-bottom: 14px !important;
+  }
+  body.native-theme .song-card {
+    background: rgba(255, 255, 255, 0.88) !important;
+    border: 2px solid rgba(255, 255, 255, 0.95) !important;
+    box-shadow: 0 4px 10px rgba(80, 95, 180, 0.18) !important;
   }
   .native-footer-wrap {
     position: relative;
