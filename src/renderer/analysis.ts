@@ -34,7 +34,7 @@ export function renderAnalysisHtml(
   const nativeRatingPlate = native.enabled && renderer.hasAsset(`mai/pic/${ratingIconName}`)
     ? `<div style="position:relative;width:186px;height:38px;margin-left:auto;">
         <img src="${renderer.getAssetUrl(`mai/pic/${ratingIconName}`)}" style="width:186px;height:38px;" />
-        ${String(bests.rating).padStart(5, '0').split('').map((ch, idx) => `<img src="${renderer.getAssetUrl(`mai/pic/UI_NUM_Drating_${ch}.png`)}" style="position:absolute;left:${88 + idx * 16}px;top:9px;width:17px;height:20px;" />`).join('')}
+        ${String(bests.rating).padStart(5, '0').split('').map((ch, idx) => `<img src="${renderer.getAssetUrl(`mai/pic/UI_NUM_Drating_${ch}.png`)}" style="position:absolute;left:${82 + idx * 14.5}px;top:9px;width:16px;height:20px;" />`).join('')}
       </div>`
     : ''
   const all = [...b35, ...b15]
