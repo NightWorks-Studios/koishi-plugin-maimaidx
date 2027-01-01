@@ -290,9 +290,13 @@ export class Fetcher {
       return bound.accessToken
     }
 
-    // 1. 水鱼 on-behalf-of 换取
+    // 1. 水鱼 on-behalf-of 换取（失败时若存在 refreshToken 则回退至刷新流程）
     if (bound.source === 'diving_fish' && bound.dfSubject && this.config.dfClientId && this.config.dfClientSecret) {
-      return await this.exchangeDivingFishOnBehalfOf(bound.dfSubject)
+      try {
+        return await this.exchangeDivingFishOnBehalfOf(bound.dfSubject)
+      } catch (e) {
+        if (!bound.refreshToken) throw e
+      }
     }
 
     // 2. Refresh Token 刷新
@@ -442,8 +446,8 @@ export class Fetcher {
   }
 
   /** 获取玩家全部成绩 */
-  async getScores(session: any, targetQQ?: number): Promise<MaimaiScores> {
-    const isSelf = !targetQQ || (session?.userId === targetQQ.toString())
+  async getScores(session: any, targetQQ?: number, targetUsername?: string): Promise<MaimaiScores> {
+    const isSelf = (!targetQQ && !targetUsername) || (targetQQ !== undefined && !targetUsername && session?.userId === targetQQ.toString())
 
     if (isSelf) {
       const bound = await this.getBoundPlayer(session)
@@ -454,6 +458,15 @@ export class Fetcher {
         } catch (e: unknown) {
           throw new Error(`使用绑定数据源 [${bound.source}] 查询成绩失败：${formatMaimaiError(e)}`)
         }
+      }
+    }
+
+    if (targetUsername) {
+      try {
+        const { provider, identifier } = this._buildDefaultIdentifier('diving_fish', { username: targetUsername })
+        return await this.client.scores(identifier, provider)
+      } catch (e: unknown) {
+        throw new Error(`查询水鱼玩家 [${targetUsername}] 成绩失败：${formatMaimaiError(e)}`)
       }
     }
 

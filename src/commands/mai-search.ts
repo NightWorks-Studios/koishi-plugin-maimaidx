@@ -8,15 +8,19 @@ import { SONGS_PER_PAGE, diffs } from '../data/constants'
 import { getChartGroups, getPrimaryDifficulties, searchSongsByAlias } from '../utils/song-lookup'
 
 /**
- * 从搜索参数尾部解析可选页码，例如 "14.0-14.5 2" -> { query: "14.0-14.5", page: 2 }
+ * 从搜索参数尾部解析可选页码，例如 "14.0-14.5 2" 或 "Jack 2 p2" / "Jack 2 -p 2"
  */
-export function parsePagedQuery(input: string): { query: string; page: number } {
+export function parsePagedQuery(input: string): { query: string; page: number; hasExplicitPage: boolean } {
   const trimmed = input.trim()
+  const explicit = trimmed.match(/^(.*\S)\s+(?:p|-p\s+)(\d+)$/i)
+  if (explicit && Number(explicit[2]) >= 1) {
+    return { query: explicit[1].trim(), page: Number(explicit[2]), hasExplicitPage: true }
+  }
   const m = trimmed.match(/^(.*\S)\s+(\d+)$/)
   if (m && Number(m[2]) >= 1) {
-    return { query: m[1].trim(), page: Number(m[2]) }
+    return { query: m[1].trim(), page: Number(m[2]), hasExplicitPage: false }
   }
-  return { query: trimmed, page: 1 }
+  return { query: trimmed, page: 1, hasExplicitPage: false }
 }
 
 function slicePage<T>(items: T[], page: number, pageSize = SONGS_PER_PAGE) {
@@ -41,9 +45,20 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
       if (!session) return
       if (!keyword) return '请输入需要查询的歌曲名称或别名。'
       try {
-        const { query, page } = parsePagedQuery(keyword)
+        const rawTrimmed = keyword.trim()
+        const parsed = parsePagedQuery(rawTrimmed)
         const songsClient = await client.songs()
-        const result = await songsClient.by_keywords(query)
+        let query = parsed.query
+        let page = parsed.page
+        let result = !parsed.hasExplicitPage && parsed.page > 1
+          ? await songsClient.by_keywords(rawTrimmed)
+          : []
+        if (result && result.length > 0) {
+          query = rawTrimmed
+          page = 1
+        } else {
+          result = await songsClient.by_keywords(query)
+        }
         if (!result || result.length === 0) return '没有找到相关的歌曲！'
 
         if (result.length === 1) {
@@ -225,11 +240,22 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
     .action(async ({ session }, rawName) => {
       if (!session || !rawName) return '请输入曲师名称'
       try {
-        const { query: name, page } = parsePagedQuery(rawName)
+        const rawTrimmed = rawName.trim()
+        const parsed = parsePagedQuery(rawTrimmed)
         const songsClient = await client.songs()
-        const lower = name.toLowerCase()
         const allSongs = await songsClient.get_all()
-        const results = allSongs.filter(s => s.artist && s.artist.toLowerCase().includes(lower))
+        let name = parsed.query
+        let page = parsed.page
+        let results = !parsed.hasExplicitPage && parsed.page > 1
+          ? allSongs.filter(s => s.artist && s.artist.toLowerCase().includes(rawTrimmed.toLowerCase()))
+          : []
+        if (results.length > 0) {
+          name = rawTrimmed
+          page = 1
+        } else {
+          const lower = name.toLowerCase()
+          results = allSongs.filter(s => s.artist && s.artist.toLowerCase().includes(lower))
+        }
         if (results.length === 0) return '没有找到该曲师的乐曲。'
 
         const { pageItems, page: curPage, totalPages } = slicePage(results, page)
@@ -257,21 +283,33 @@ export function applySearchCommands(ctx: Context, config: Config, client: Maimai
     .action(async ({ session }, rawName) => {
       if (!session || !rawName) return '请输入谱师名称'
       try {
-        const { query: name, page } = parsePagedQuery(rawName)
+        const rawTrimmed = rawName.trim()
+        const parsed = parsePagedQuery(rawTrimmed)
         const songsClient = await client.songs()
         const allSongs = await songsClient.get_all()
-        const lower = name.toLowerCase()
-        const results: { id: number; title: string; diff: string; type: string; charter: string }[] = []
-
-        for (const song of allSongs) {
-          for (const group of getChartGroups(song)) {
-            for (let i = 0; i < group.list.length; i++) {
-              const d = group.list[i]
-              if (d.note_designer && d.note_designer.toLowerCase().includes(lower)) {
-                results.push({ id: song.id, title: song.title, diff: diffs[i] || String(i), type: group.label, charter: d.note_designer })
+        const collectCharts = (needle: string) => {
+          const lower = needle.toLowerCase()
+          const matched: { id: number; title: string; diff: string; type: string; charter: string }[] = []
+          for (const song of allSongs) {
+            for (const group of getChartGroups(song)) {
+              for (let i = 0; i < group.list.length; i++) {
+                const d = group.list[i]
+                if (d.note_designer && d.note_designer.toLowerCase().includes(lower)) {
+                  matched.push({ id: song.id, title: song.title, diff: diffs[i] || String(i), type: group.label, charter: d.note_designer })
+                }
               }
             }
           }
+          return matched
+        }
+        let name = parsed.query
+        let page = parsed.page
+        let results = !parsed.hasExplicitPage && parsed.page > 1 ? collectCharts(rawTrimmed) : []
+        if (results.length > 0) {
+          name = rawTrimmed
+          page = 1
+        } else {
+          results = collectCharts(name)
         }
 
         if (results.length === 0) return '没有找到该谱师的谱面。'

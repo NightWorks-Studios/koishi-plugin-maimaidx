@@ -7,6 +7,58 @@ import { sendMaimaiOutput } from '../utils/qq'
 import { diffs, getFcRank } from '../data/constants'
 import type { PlateTableItem } from '../renderer/plate-table'
 
+/**
+ * 将 maimai.js 2.0 MaimaiPlates 返回的 all / cleared 列表转换为牌子完成表渲染条目。
+ * 兼容 entry.levels 为 Set<LevelIndex> 或 Array<number>，并按 (song.id, level_index) 精确判断完成状态。
+ */
+export function buildPlateTableItems(all: any[], cleared: any[]): PlateTableItem[] {
+  const clearedMap = new Map<number, Set<number> | 'all'>()
+  for (const c of cleared || []) {
+    const id = c?.song?.id
+    if (typeof id !== 'number') continue
+    const cLevels: number[] = Array.from(c.levels || []).filter((n): n is number => typeof n === 'number')
+    if (cLevels.length === 0) {
+      clearedMap.set(id, 'all')
+    } else {
+      const existing = clearedMap.get(id)
+      if (existing !== 'all') {
+        const set = existing instanceof Set ? existing : new Set<number>()
+        for (const lv of cLevels) set.add(lv)
+        clearedMap.set(id, set)
+      }
+    }
+  }
+
+  const items: PlateTableItem[] = []
+  for (const entry of all || []) {
+    const song: Song | undefined = entry?.song
+    if (!song) continue
+    const rawLevels: number[] = Array.from(entry.levels || []).filter((n): n is number => typeof n === 'number')
+    const levels = rawLevels.length > 0 ? rawLevels : [3]
+    const targetIdx = Math.max(...levels)
+    const isDx = song.difficulties.dx.length > 0
+    const dList = isDx ? song.difficulties.dx : song.difficulties.standard
+    const diff = dList[targetIdx] || dList[dList.length - 1]
+    if (!diff) continue
+    const bestScore = Array.isArray(entry.scores)
+      ? entry.scores.find((s: any) => s.level_index === targetIdx) || entry.scores[0]
+      : undefined
+    const clearedEntry = clearedMap.get(song.id)
+    const isCleared = clearedEntry === 'all' || (clearedEntry instanceof Set && clearedEntry.has(targetIdx))
+
+    items.push({
+      song,
+      levelIndex: targetIdx,
+      level: diff.level,
+      ds: diff.level_value,
+      type: isDx ? 'DX' : 'SD',
+      cleared: isCleared,
+      score: bestScore,
+    })
+  }
+  return items
+}
+
 export function applyTableCommands(ctx: Context, config: Config, client: MaimaiClient, renderer: Renderer, fetcher: Fetcher) {
   // 定数表
   ctx.command('maimai.table <level:string>', '查看指定等级的全曲定数表（图片）')
@@ -151,32 +203,7 @@ export function applyTableCommands(ctx: Context, config: Config, client: MaimaiC
           plateData.get_all(),
           plateData.get_cleared(),
         ])
-        const clearedIds = new Set<number>((cleared || []).map((c: any) => c.song?.id).filter((id: any) => typeof id === 'number'))
-
-        const items: PlateTableItem[] = []
-        for (const entry of all || []) {
-          const song: Song | undefined = entry.song
-          if (!song) continue
-          const levels: number[] = Array.isArray(entry.levels) && entry.levels.length > 0 ? entry.levels : [3]
-          const targetIdx = Math.max(...levels)
-          const isDx = song.difficulties.dx.length > 0
-          const dList = isDx ? song.difficulties.dx : song.difficulties.standard
-          const diff = dList[targetIdx] || dList[dList.length - 1]
-          if (!diff) continue
-          const bestScore = Array.isArray(entry.scores)
-            ? entry.scores.find((s: any) => s.level_index === targetIdx) || entry.scores[0]
-            : undefined
-
-          items.push({
-            song,
-            levelIndex: targetIdx,
-            level: diff.level,
-            ds: diff.level_value,
-            type: isDx ? 'DX' : 'SD',
-            cleared: clearedIds.has(song.id),
-            score: bestScore,
-          })
-        }
+        const items = buildPlateTableItems(all || [], cleared || [])
 
         if (items.length === 0) return `未找到「${plateStr}」对应的牌子曲目。`
 

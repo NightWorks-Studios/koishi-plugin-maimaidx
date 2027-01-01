@@ -1,6 +1,6 @@
 import { Context } from 'koishi'
 import { Config } from '../config'
-import { MaimaiClient, UNSET } from 'maimai.js'
+import { MaimaiClient, PlayerIdentifier, UNSET } from 'maimai.js'
 import { Renderer } from '../renderer'
 import { Fetcher, formatMaimaiError } from '../fetcher'
 import { qqhash } from '../utils/hash'
@@ -32,6 +32,12 @@ export function applyBaseCommands(ctx: Context, config: Config, client: MaimaiCl
     .action(async ({ session }) => {
       try {
         if (session) await session.send('正在更新 maimai 数据...')
+        const cache = (client as any)._cache
+        if (cache && typeof cache.clear_namespace === 'function') {
+          await cache.clear_namespace('songs')
+          await cache.clear_namespace('tracks')
+          await cache.clear_namespace('aliases')
+        }
         await client.songs(UNSET, UNSET, fetcher.df)
         return 'maimai 数据更新完成'
       } catch (e: unknown) {
@@ -136,10 +142,20 @@ export function applyBaseCommands(ctx: Context, config: Config, client: MaimaiCl
         )
         const token = await fetcher.pollDivingFishDeviceToken(device.device_code, device.interval, device.expires_in)
         const expiresAt = token.expires_in ? Date.now() + token.expires_in * 1000 : 0
+        let resolvedUsername = ''
+        try {
+          const profile: any = await client.players(
+            new PlayerIdentifier({ access_token: token.access_token, auth_type: 'oauth' }),
+            fetcher.df
+          )
+          if (typeof profile?.username === 'string') resolvedUsername = profile.username.trim()
+        } catch {
+          // OAuth 资料拉取失败不阻塞绑定流程
+        }
         await ctx.database.upsert('maimaidx_bind', [{
           id: bindId,
           source: 'diving_fish',
-          credentials: '',
+          credentials: resolvedUsername,
           accessToken: token.access_token,
           refreshToken: token.refresh_token || '',
           tokenExpiresAt: expiresAt,

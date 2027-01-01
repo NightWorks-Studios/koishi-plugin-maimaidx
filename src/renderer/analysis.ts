@@ -2,12 +2,14 @@ import { DivingFishPlayer, LXNSPlayer, Player, PlayerBests, ScoreExtend } from '
 import { Renderer } from '../renderer'
 import { computeRa, getFcRank } from '../data/constants'
 import { buildNativeThemeChrome } from './native-theme'
+import { getRatingIcon, padRating } from './b50'
+import { escapeHtml } from '../utils/html'
 
 function calcStats(scores: ScoreExtend[]) {
   if (scores.length === 0) return { avg: 0, max: 0, min: 0, avgDs: 0, avgAchv: 0 }
-  const ratings = scores.map(s => s.dx_rating || 0)
-  const dsList = scores.map(s => s.level_value || 0)
-  const achvs = scores.map(s => s.achievements || 0)
+  const ratings = scores.map(s => Number(s.dx_rating) || 0)
+  const dsList = scores.map(s => Number(s.level_value) || 0)
+  const achvs = scores.map(s => Number(s.achievements) || 0)
   const sum = (arr: number[]) => arr.reduce((a, b) => a + b, 0)
   return {
     avg: Math.round(sum(ratings) / ratings.length),
@@ -26,15 +28,16 @@ export function renderAnalysisHtml(
   bests: PlayerBests,
   renderer: Renderer
 ): string {
-  const displayName = (player as DivingFishPlayer).nickname || player.name || 'Unknown'
+  const displayName = escapeHtml((player as DivingFishPlayer).nickname || player.name || 'Unknown')
   const b35 = bests.scores_b35 || []
   const b15 = bests.scores_b15 || []
   const native = buildNativeThemeChrome(renderer, 1200)
-  const ratingIconName = bests.rating >= 15000 ? 'UI_CMN_DXRating_11.png' : bests.rating >= 14500 ? 'UI_CMN_DXRating_10.png' : bests.rating >= 14000 ? 'UI_CMN_DXRating_09.png' : bests.rating >= 13000 ? 'UI_CMN_DXRating_08.png' : 'UI_CMN_DXRating_07.png'
+  const safeRating = Math.max(0, Math.min(99999, Math.floor(Number(bests.rating) || 0)))
+  const ratingIconName = getRatingIcon(safeRating)
   const nativeRatingPlate = native.enabled && renderer.hasAsset(`mai/pic/${ratingIconName}`)
     ? `<div style="position:relative;width:186px;height:38px;margin-left:auto;">
         <img src="${renderer.getAssetUrl(`mai/pic/${ratingIconName}`)}" style="width:186px;height:38px;" />
-        ${String(bests.rating).padStart(5, '0').split('').map((ch, idx) => `<img src="${renderer.getAssetUrl(`mai/pic/UI_NUM_Drating_${ch}.png`)}" style="position:absolute;left:${(93.81 + idx * 15.07).toFixed(2)}px;top:50%;transform:translate(-50%,-50%);width:15px;height:18px;" />`).join('')}
+        ${padRating(safeRating).split('').map((ch, idx) => `<img src="${renderer.getAssetUrl(`mai/pic/UI_NUM_Drating_${ch}.png`)}" style="position:absolute;left:${(93.81 + idx * 15.07).toFixed(2)}px;top:50%;transform:translate(-50%,-50%);width:15px;height:18px;" />`).join('')}
       </div>`
     : ''
   const all = [...b35, ...b15]
@@ -43,10 +46,10 @@ export function renderAnalysisHtml(
   const s15 = calcStats(b15)
   const sAll = calcStats(all)
 
-  // 定数分布（按 0.5 档分桶，或按 level 分组）
+  // 定数分布（按 level 分组）
   const levelBuckets = new Map<string, number>()
   for (const s of all) {
-    const lv = s.level || s.level_value.toFixed(1)
+    const lv = s.level || Number(s.level_value ?? 0).toFixed(1)
     levelBuckets.set(lv, (levelBuckets.get(lv) || 0) + 1)
   }
   const sortedBuckets = [...levelBuckets.entries()].sort((a, b) => {
@@ -60,7 +63,7 @@ export function renderAnalysisHtml(
   let fcCount = 0
   let apCount = 0
   for (const s of all) {
-    const a = s.achievements || 0
+    const a = Number(s.achievements) || 0
     if (a >= 100.5) rateCounts.sssp++
     else if (a >= 100) rateCounts.sss++
     else if (a >= 99.5) rateCounts.ssp++
@@ -90,19 +93,21 @@ export function renderAnalysisHtml(
       dsSSp: findMinDs(99.5),
     }
   }
-  const rec35 = recommendTarget(s35.min)
-  const rec15 = recommendTarget(s15.min)
+  const rec35 = b35.length > 0 ? recommendTarget(s35.min) : null
+  const rec15 = b15.length > 0 ? recommendTarget(s15.min) : null
 
-  const barsHtml = sortedBuckets.map(([lv, cnt]) => {
-    const pct = Math.round((cnt / maxBucket) * 100)
-    return `
-      <div class="bar-col">
-        <div class="bar-val">${cnt}</div>
-        <div class="bar-track"><div class="bar-fill" style="height:${Math.max(pct, 8)}%;"></div></div>
-        <div class="bar-lbl">${lv}</div>
-      </div>
-    `
-  }).join('')
+  const barsHtml = sortedBuckets.length > 0
+    ? sortedBuckets.map(([lv, cnt]) => {
+        const pct = Math.round((cnt / maxBucket) * 100)
+        return `
+          <div class="bar-col">
+            <div class="bar-val">${cnt}</div>
+            <div class="bar-track"><div class="bar-fill" style="height:${Math.max(pct, 8)}%;"></div></div>
+            <div class="bar-lbl">${escapeHtml(lv)}</div>
+          </div>
+        `
+      }).join('')
+    : '<div style="width:100%;text-align:center;color:#7b84ad;align-self:center;font-weight:700;">暂无谱面数据</div>'
 
   const rateItems: Array<[string, number, string]> = [
     ['SSS+', rateCounts.sssp, '#ff7043'],
@@ -291,7 +296,7 @@ ${native.fontCss}
       <div class="${native.enabled ? 'native-sub-pill' : 'sub'}">统计样本：B35 (${b35.length} 首) + B15 (${b15.length} 首) · 平均达成率 ${sAll.avgAchv.toFixed(4)}%</div>
     </div>
     </div>
-    ${nativeRatingPlate ? `<div style="text-align:right;">${nativeRatingPlate}<div class="native-sub-pill" style="margin-top:6px;">B35 ${bests.rating_b35} + B15 ${bests.rating_b15}</div></div>` : `<div class="rating-pill"><div class="rating-num">${bests.rating}</div><div class="rating-sub">B35 ${bests.rating_b35} + B15 ${bests.rating_b15}</div></div>`}
+    ${nativeRatingPlate ? `<div style="text-align:right;">${nativeRatingPlate}<div class="native-sub-pill" style="margin-top:6px;">B35 ${bests.rating_b35 || 0} + B15 ${bests.rating_b15 || 0}</div></div>` : `<div class="rating-pill"><div class="rating-num">${safeRating}</div><div class="rating-sub">B35 ${bests.rating_b35 || 0} + B15 ${bests.rating_b15 || 0}</div></div>`}
   </div>
 
   <div class="kpi-row">
@@ -333,32 +338,42 @@ ${native.fontCss}
       <div class="panel-title">推分地板线建议（突破当前地板 +1）</div>
       <div class="rec-box">
         <div class="rec-card">
+          ${rec35 ? `
           <div class="rec-head">旧曲 B35（目标 ≥ ${rec35.targetRa}）</div>
           <div class="rec-line">• 鸟加 (100.5%)：定数 ≥ <b>${rec35.dsSSSp}</b></div>
           <div class="rec-line">• 鸟 (100.0%)：定数 ≥ <b>${rec35.dsSSS}</b></div>
           <div class="rec-line">• SS+ (99.5%)：定数 ≥ <b>${rec35.dsSSp}</b></div>
+          ` : `
+          <div class="rec-head">旧曲 B35</div>
+          <div class="rec-line">暂无旧曲成绩记录</div>
+          `}
         </div>
         <div class="rec-card">
+          ${rec15 ? `
           <div class="rec-head">新曲 B15（目标 ≥ ${rec15.targetRa}）</div>
           <div class="rec-line">• 鸟加 (100.5%)：定数 ≥ <b>${rec15.dsSSSp}</b></div>
           <div class="rec-line">• 鸟 (100.0%)：定数 ≥ <b>${rec15.dsSSS}</b></div>
           <div class="rec-line">• SS+ (99.5%)：定数 ≥ <b>${rec15.dsSSp}</b></div>
+          ` : `
+          <div class="rec-head">新曲 B15</div>
+          <div class="rec-line">暂无新曲成绩记录</div>
+          `}
         </div>
       </div>
     </div>
     <div class="panel">
       <div class="panel-title">B50 最高单曲 TOP 3</div>
       <div class="top-list">
-        ${top3.map((s, idx) => `
+        ${top3.length > 0 ? top3.map((s, idx) => `
           <div class="top-item">
             <img src="${renderer.getCoverUrl(s.id)}" class="top-cover" />
             <div class="top-meta">
-              <div class="top-title">#${idx + 1} ${s.title}</div>
-              <div class="top-sub">ID ${s.id} · 定数 ${s.level_value} · ${(s.achievements || 0).toFixed(4)}%</div>
+              <div class="top-title">#${idx + 1} ${escapeHtml(s.title)}</div>
+              <div class="top-sub">ID ${escapeHtml(s.id)} · 定数 ${Number(s.level_value ?? 0)} · ${Number(s.achievements ?? 0).toFixed(4)}%</div>
             </div>
-            <div class="top-ra">${s.dx_rating}</div>
+            <div class="top-ra">${s.dx_rating || 0}</div>
           </div>
-        `).join('')}
+        `).join('') : '<div style="text-align:center;color:#7b84ad;padding:24px 0;font-weight:700;">暂无单曲记录</div>'}
       </div>
     </div>
   </div>

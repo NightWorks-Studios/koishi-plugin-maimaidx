@@ -11,8 +11,11 @@ import { renderRankingHtml, RankingRenderData } from './renderer/ranking'
 import { renderTextToImageHtml } from './utils/text-image'
 import { DivingFishPlayer, LXNSPlayer, Player, PlayerBests, Song, DivingFishProvider, LXNSProvider, normalizeSongId } from 'maimai.js'
 import { readFileSync, existsSync, statSync } from 'fs'
-import { extname, join } from 'path'
+import { extname, resolve, sep } from 'path'
 import { fileURLToPath } from 'url'
+
+const TRANSPARENT_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+const MAX_ASSET_CACHE_ENTRIES = 500
 
 export class Renderer {
   public ctx: Context
@@ -26,9 +29,18 @@ export class Renderer {
   private assetCache: Map<string, string> = new Map()
 
   private resolveAssetPath(relativePath: string): string | null {
+    if (!relativePath || relativePath.includes('\0')) return null
     let basePath = this.config.staticAssetPath
-    if (basePath.startsWith('file://')) basePath = fileURLToPath(basePath)
+    if (!basePath) return null
+    if (basePath.startsWith('file://')) {
+      try {
+        basePath = fileURLToPath(basePath)
+      } catch {
+        return null
+      }
+    }
 
+    const resolvedBase = resolve(basePath)
     const candidates: string[] = [relativePath]
     if (!relativePath.includes('/')) {
       candidates.push(`font/${relativePath}`)
@@ -49,17 +61,21 @@ export class Renderer {
     }
 
     for (const rel of candidates) {
-      const fullPath = join(basePath, rel)
-      if (existsSync(fullPath) && statSync(fullPath).isFile()) return fullPath
+      const fullPath = resolve(resolvedBase, rel)
+      if (fullPath !== resolvedBase && !fullPath.startsWith(resolvedBase + sep)) {
+        continue
+      }
+      try {
+        if (existsSync(fullPath) && statSync(fullPath).isFile()) return fullPath
+      } catch {
+        continue
+      }
     }
     return null
   }
 
   public hasAsset(relativePath: string): boolean {
-    if (this.assetCache.has(relativePath)) {
-      const cached = this.assetCache.get(relativePath)!
-      return !cached.startsWith('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=')
-    }
+    if (this.assetCache.has(relativePath)) return true
     return this.resolveAssetPath(relativePath) !== null
   }
 
@@ -99,13 +115,14 @@ export class Renderer {
 
       const buf = readFileSync(fullPath)
       const base64 = `data:${mime};base64,${buf.toString('base64')}`
+      if (this.assetCache.size >= MAX_ASSET_CACHE_ENTRIES) {
+        const oldestKey = this.assetCache.keys().next().value
+        if (oldestKey !== undefined) this.assetCache.delete(oldestKey)
+      }
       this.assetCache.set(relativePath, base64)
       return base64
-    } else {
-      const transparentBuf = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
-      this.assetCache.set(relativePath, transparentBuf)
-      return transparentBuf
     }
+    return TRANSPARENT_PNG
   }
 
   public async renderHelp(): Promise<any> {
@@ -123,21 +140,21 @@ export class Renderer {
 
   public async renderSongInfo(song: Song): Promise<any> {
     const html = renderSongInfoHtml(song, this)
-    const width = this.hasAsset('mai/pic/song_bg.png') ? 1200 : 1120
-    return await this._screenshot(html, width, 1000)
+    const isNative = this.hasAsset('mai/pic/song_bg.png')
+    return await this._screenshot(html, isNative ? 1200 : 1120, isNative ? 1300 : 1000)
   }
 
   public async renderMinfo(song: Song, scores: any): Promise<any> {
     const html = renderMinfoHtml(song, scores, this)
-    const width = this.hasAsset('mai/pic/info_bg.png') ? 1200 : 1120
-    return await this._screenshot(html, width, 760)
+    const isNative = this.hasAsset('mai/pic/info_bg.png')
+    return await this._screenshot(html, isNative ? 1200 : 1120, isNative ? 900 : 760)
   }
 
   public async renderTable(entries: any[], level: string): Promise<any> {
     const html = renderTableHtml(entries, level, this, false)
     const dsMap = new Map<string, number>()
     for (const e of entries) {
-      const k = e.ds.toFixed(1)
+      const k = Number(e.ds ?? 0).toFixed(1)
       dsMap.set(k, (dsMap.get(k) || 0) + 1)
     }
     let lines = 0
@@ -152,7 +169,7 @@ export class Renderer {
     const html = renderTableHtml(entries, level, this, true)
     const dsMap = new Map<string, number>()
     for (const e of entries) {
-      const k = e.ds.toFixed(1)
+      const k = Number(e.ds ?? 0).toFixed(1)
       dsMap.set(k, (dsMap.get(k) || 0) + 1)
     }
     let lines = 0
@@ -206,13 +223,17 @@ export class Renderer {
     const coverUrl = this.getCoverUrl(musicId)
     const cropX = Math.floor(Math.random() * 150)
     const cropY = Math.floor(Math.random() * 150)
-    const html = `
-      <!DOCTYPE html><html><head><style>
-        body { margin:0; width:200px; height:200px; overflow:hidden; background:#1e2240; }
-        img { position:absolute; left:-${cropX}px; top:-${cropY}px; width:400px; height:400px; object-fit:cover; }
-      </style></head>
-      <body><img src="${coverUrl}" /></body></html>
-    `
+    const html = `<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body { margin:0; width:200px; height:200px; overflow:hidden; background:#1e2240; }
+      img { position:absolute; left:-${cropX}px; top:-${cropY}px; width:400px; height:400px; object-fit:cover; }
+    </style>
+  </head>
+  <body><img src="${coverUrl}" /></body>
+</html>`
     return await this._screenshot(html, 200, 200)
   }
 

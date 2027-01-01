@@ -19,6 +19,11 @@ import { renderAnalysisHtml } from '../src/renderer/analysis'
 import { renderRankingHtml } from '../src/renderer/ranking'
 import { buildVariantBests } from '../src/commands/mai-score'
 import { parsePagedQuery } from '../src/commands/mai-search'
+import { buildPlateTableItems } from '../src/commands/mai-table'
+import { renderTextToImageHtml } from '../src/utils/text-image'
+import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
 import type { Config } from '../src/config'
 
 const testConfig: Config = {
@@ -239,7 +244,136 @@ describe('Renderer & HTML templates (Phase 1 + Phase 2)', () => {
     expect(fc50.scores_b35).toHaveLength(1)
     expect(fc50.scores_b15).toHaveLength(1)
 
-    expect(parsePagedQuery('14.0-14.5 2')).toEqual({ query: '14.0-14.5', page: 2 })
-    expect(parsePagedQuery('Oshama')).toEqual({ query: 'Oshama', page: 1 })
+    expect(parsePagedQuery('14.0-14.5 2')).toEqual({ query: '14.0-14.5', page: 2, hasExplicitPage: false })
+    expect(parsePagedQuery('Jack 2 p3')).toEqual({ query: 'Jack 2', page: 3, hasExplicitPage: true })
+    expect(parsePagedQuery('Jack 2 -p 4')).toEqual({ query: 'Jack 2', page: 4, hasExplicitPage: true })
+    expect(parsePagedQuery('Oshama')).toEqual({ query: 'Oshama', page: 1, hasExplicitPage: false })
+  })
+
+  it('escapes HTML/XSS payloads across all renderers and text-image', () => {
+    const xss = '<img src=x onerror=alert(1)>'
+    const renderer = makeRenderer({ customWatermark: xss, botName: '<b>Bot</b>' })
+    const evilSong: any = {
+      ...sampleSong,
+      title: xss,
+      artist: '<script>evil()</script>',
+      difficulties: {
+        ...sampleSong.difficulties,
+        standard: sampleSong.difficulties.standard.map((d: any) => ({ ...d, note_designer: xss })),
+      },
+    }
+    const evilBests: any = {
+      rating: 15000,
+      rating_b35: 10000,
+      rating_b15: 5000,
+      scores_b35: [{ id: 834, title: xss, level: '15', level_index: 3, level_value: 15.0, achievements: 100.5, dx_rating: 336, type: SongType.STANDARD }],
+      scores_b15: [],
+    }
+    const outputs = [
+      renderB50Html({ name: xss, rating: 15000 } as any, evilBests, renderer, xss),
+      renderSongInfoHtml(evilSong, renderer),
+      renderMinfoHtml(evilSong, [], renderer),
+      renderTableHtml([{ song: evilSong, diffIndex: 3, ds: 15.0, type: 'SD' }], xss, renderer, false),
+      renderPlateTableHtml({ plateName: xss, playerName: xss, clearedCount: 0, totalCount: 1, items: [] }, renderer),
+      renderAnalysisHtml({ name: xss, rating: 15000 } as any, evilBests, renderer),
+      renderRankingHtml({ entries: [{ username: xss, ra: 15000 }], page: 1, totalPages: 1, totalPlayers: 1 }, renderer),
+      renderHelpHtml(renderer),
+      renderTextToImageHtml(xss, renderer),
+    ]
+    for (const html of outputs) {
+      expect(html).not.toContain('<img src=x onerror=alert(1)>')
+      expect(html).not.toContain('<script>evil()</script>')
+      expect(html.replace(/&nbsp;/g, ' ')).toContain('&lt;img src=x onerror=alert(1)&gt;')
+    }
+  })
+
+  it('blocks path traversal, handles invalid file:// URLs, and avoids sticky negative cache', () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'mai-test-'))
+    try {
+      const r = new Renderer({} as any, { ...testConfig, staticAssetPath: tmp })
+      expect(r.hasAsset('../../../etc/passwd')).toBe(false)
+      expect(r.hasAsset('/etc/passwd')).toBe(false)
+
+      // Negative lookup must not be permanently cached
+      expect(r.hasAsset('mai/pic/test.png')).toBe(false)
+      r.getAssetUrl('mai/pic/test.png')
+      mkdirSync(join(tmp, 'mai/pic'), { recursive: true })
+      writeFileSync(join(tmp, 'mai/pic/test.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+      expect(r.hasAsset('mai/pic/test.png')).toBe(true)
+
+      // Invalid/Windows file:// URL on Linux must not throw
+      const rBadUrl = new Renderer({} as any, { ...testConfig, staticAssetPath: 'file://not-a-valid-host/path' })
+      expect(() => rBadUrl.hasAsset('mai/pic/b50_bg.png')).not.toThrow()
+      expect(rBadUrl.hasAsset('mai/pic/b50_bg.png')).toBe(false)
+    } finally {
+      rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+
+  it('splits B15 using CN PRiSM PLUS (25500) cutoff and chart-level version in buildVariantBests', async () => {
+    const mockClient = {
+      songs: async () => ({
+        get_all: async () => [
+          { id: 10, version: 25000 }, // PRiSM -> B35
+          { id: 20, version: 25500 }, // PRiSM PLUS -> B15 in CN
+          { id: 30, version: 24000 }, // Old song with newer chart version override
+        ],
+      }),
+    } as any
+    const scores: any[] = [
+      { id: 10, type: SongType.DX, fc: FCType.AP, dx_rating: 310, achievements: 100.5 },
+      { id: 20, type: SongType.DX, fc: FCType.AP, dx_rating: 320, achievements: 100.6 },
+      { id: 30, type: SongType.DX, fc: FCType.AP, dx_rating: 330, achievements: 100.7, version: 25500 },
+    ]
+    const ap50 = await buildVariantBests(mockClient, scores, 'ap50')
+    expect(ap50.scores_b35.map(s => s.id)).toEqual([10])
+    expect(ap50.scores_b15.map(s => s.id)).toEqual([30, 20])
+  })
+
+  it('handles PlateObject.levels as Set<LevelIndex> and checks per-difficulty cleared status', () => {
+    const songWithRemaster: any = {
+      ...sampleSong,
+      difficulties: {
+        ...sampleSong.difficulties,
+        standard: [
+          ...sampleSong.difficulties.standard,
+          { level: '14+', level_value: 14.8, tap_num: 900, hold_num: 60, slide_num: 60, touch_num: 0, break_num: 35, note_designer: 'Test' },
+        ],
+      },
+    }
+    const all = [
+      { song: songWithRemaster, levels: new Set([3, 4]), scores: [{ level_index: 4, achievements: 99.8 }] },
+    ]
+    // Only Master (3) is cleared, Re:Master (4) is NOT cleared
+    const cleared = [
+      { song: songWithRemaster, levels: new Set([3]), scores: [] },
+    ]
+    const items = buildPlateTableItems(all, cleared)
+    expect(items).toHaveLength(1)
+    expect(items[0].levelIndex).toBe(4)
+    expect(items[0].level).toBe('14+')
+    expect(items[0].cleared).toBe(false)
+
+    // When Re:Master (4) is also cleared
+    const itemsCleared = buildPlateTableItems(all, [{ song: songWithRemaster, levels: new Set([3, 4]), scores: [] }])
+    expect(itemsCleared[0].cleared).toBe(true)
+  })
+
+  it('handles empty B35/B15, low/NaN rating in analysis, and empty ranking gracefully', () => {
+    const renderer = makeRenderer()
+    const analysisHtml = renderAnalysisHtml({ name: 'Newbie', rating: 8500 } as any, {
+      rating: Number.NaN,
+      rating_b35: 0,
+      rating_b15: 0,
+      scores_b35: [],
+      scores_b15: [],
+    } as any, renderer)
+    expect(analysisHtml).not.toContain('NaN')
+    expect(analysisHtml).not.toContain('目标 ≥ 1')
+    expect(analysisHtml).toContain('暂无旧曲成绩记录')
+    expect(analysisHtml).toContain('暂无新曲成绩记录')
+
+    const rankingHtml = renderRankingHtml({ entries: [], page: 1, totalPages: 1, totalPlayers: 0 }, renderer)
+    expect(rankingHtml).toContain('暂无排行榜数据')
   })
 })

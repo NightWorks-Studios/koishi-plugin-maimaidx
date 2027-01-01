@@ -2,6 +2,7 @@ import { Song, Genre, current_version } from 'maimai.js'
 import { Renderer } from '../renderer'
 import { computeRa, getVersionName, diffs, bg_color, t_color } from '../data/constants'
 import { getPrimaryDifficulties } from '../utils/song-lookup'
+import { escapeHtml } from '../utils/html'
 
 export function renderSongInfoHtml(song: Song, renderer: Renderer): string {
   const coverUrl = renderer.getCoverUrl(song.id)
@@ -18,7 +19,12 @@ export function renderSongInfoHtml(song: Song, renderer: Renderer): string {
     [Genre.ONGEKI_CHUNITHM]: '音击&中二节奏',
     [Genre.UTAGE]: '宴会場'
   }
-  const genreText = genreLabels[song.genre as any] || song.genre
+  const genreText = escapeHtml(genreLabels[song.genre as any] || song.genre)
+  const safeTitle = escapeHtml(song.title)
+  const safeArtist = escapeHtml(song.artist)
+  const safeVersion = escapeHtml(versionStr)
+  const safeWatermark = escapeHtml(renderer.config.customWatermark || 'Designed for maimai DX')
+  const safeBotName = escapeHtml(renderer.config.botName || 'koishi-plugin-maimaidx')
 
   if (renderer.hasAsset('mai/pic/song_bg.png')) {
     const bgUrl = renderer.getAssetUrl('mai/pic/song_bg.png')
@@ -36,7 +42,7 @@ export function renderSongInfoHtml(song: Song, renderer: Renderer): string {
       const totalNotes = diff.tap_num + diff.hold_num + diff.slide_num + diff.touch_num + diff.break_num
 
       layoutHtml += `
-        <div style="position:absolute; left:118px; top:${y + 3}px; color:#fff; font-size:23px; white-space:nowrap; font-family:Torus; transform:translate(-50%, -50%); line-height:1;">${diff.level}(${diff.level_value})</div>
+        <div style="position:absolute; left:118px; top:${y + 3}px; color:#fff; font-size:23px; white-space:nowrap; font-family:Torus; transform:translate(-50%, -50%); line-height:1;">${escapeHtml(diff.level)}(${diff.level_value})</div>
         <div style="position:absolute; left:315px; top:${y}px; color:${defaultColor}; font-size:30px; font-family:Torus; transform:translate(-50%, -50%); line-height:1;">${diff.curve ? diff.curve.fit_level_value?.toFixed(2) || '-' : '-'}</div>
         <div style="position:absolute; left:437px; top:${y}px; color:${defaultColor}; font-size:30px; font-family:Torus; transform:translate(-50%, -50%); line-height:1;">${totalNotes}</div>
         <div style="position:absolute; left:556px; top:${y}px; color:${defaultColor}; font-size:30px; font-family:Torus; transform:translate(-50%, -50%); line-height:1;">${diff.tap_num}</div>
@@ -48,7 +54,7 @@ export function renderSongInfoHtml(song: Song, renderer: Renderer): string {
       if (i > 1 && diff.note_designer) {
         const cy = 1030 + 47 * (i - 2)
         const charterStr = diff.note_designer.length > 20 ? diff.note_designer.substring(0, 19) + '...' : diff.note_designer
-        layoutHtml += `<div style="position:absolute; left:372px; top:${cy}px; color:${defaultColor}; font-size:18px; font-family:SourceHanSans; transform:translate(-50%, -50%); white-space:nowrap; line-height:1;">${charterStr}</div>`
+        layoutHtml += `<div style="position:absolute; left:372px; top:${cy}px; color:${defaultColor}; font-size:18px; font-family:SourceHanSans; transform:translate(-50%, -50%); white-space:nowrap; line-height:1;">${escapeHtml(charterStr)}</div>`
         const achievementList = [100.5, 100.0, 99.5, 99.0, 98.0, 97.0]
         achievementList.map(a => computeRa(diff.level_value, a)).forEach((val, index) => {
           layoutHtml += `<div style="position:absolute; left:${536 + 101 * index}px; top:${cy}px; color:${defaultColor}; font-size:25px; font-family:Torus; transform:translate(-50%, -50%); white-space:nowrap; line-height:1;">${val}</div>`
@@ -71,13 +77,13 @@ export function renderSongInfoHtml(song: Song, renderer: Renderer): string {
     <div style="position:absolute; left:110px; top:180px; width:280px; height:280px; border-radius:17px 0 0 17px; overflow:hidden;"><img src="${coverUrl}" style="width:100%; height:100%;" /></div>
     <img src="${versionOverlayUrl}" style="position:absolute; left:800px; top:370px; width:182px; height:90px;" onerror="this.style.display='none'" />
     <img src="${typeOverlayUrl}" style="position:absolute; left:410px; top:375px; width:80px; height:30px;" onerror="this.style.display='none'" />
-    <div style="position:absolute; left:405px; top:220px; color:${defaultColor}; font-size:28px; font-family:SourceHanSans; transform:translateY(-50%); white-space:nowrap; max-width:700px; overflow:hidden; text-overflow:ellipsis;">${song.title}</div>
-    <div style="position:absolute; left:407px; top:265px; color:${defaultColor}; font-size:20px; font-family:SourceHanSans; transform:translateY(-50%); white-space:nowrap; max-width:700px; overflow:hidden; text-overflow:ellipsis;">${song.artist}</div>
+    <div style="position:absolute; left:405px; top:220px; color:${defaultColor}; font-size:28px; font-family:SourceHanSans; transform:translateY(-50%); white-space:nowrap; max-width:700px; overflow:hidden; text-overflow:ellipsis;">${safeTitle}</div>
+    <div style="position:absolute; left:407px; top:265px; color:${defaultColor}; font-size:20px; font-family:SourceHanSans; transform:translateY(-50%); white-space:nowrap; max-width:700px; overflow:hidden; text-overflow:ellipsis;">${safeArtist}</div>
     <div style="position:absolute; left:460px; top:330px; color:${defaultColor}; font-size:30px; font-family:Torus; transform:translateY(-50%);">${song.bpm}</div>
     <div style="position:absolute; left:405px; top:435px; color:${defaultColor}; font-size:28px; font-family:Torus; transform:translateY(-50%);">ID ${song.id}</div>
     <div style="position:absolute; left:665px; top:435px; color:${defaultColor}; font-size:24px; font-family:SourceHanSans; transform:translate(-50%, -50%);">${genreText}</div>
     ${layoutHtml}
-    <div style="position:absolute; left:600px; top:1212px; color:${defaultColor}; font-size:22px; font-family:SourceHanSans; transform:translate(-50%, -50%); white-space:nowrap;">${renderer.config.customWatermark || 'Designed for maimai DX'} Generated by ${renderer.config.botName || 'koishi-plugin-maimaidx'} BOT</div>
+    <div style="position:absolute; left:600px; top:1212px; color:${defaultColor}; font-size:22px; font-family:SourceHanSans; transform:translate(-50%, -50%); white-space:nowrap;">${safeWatermark} Generated by ${safeBotName} BOT</div>
   </body>
 </html>`
   }
@@ -87,7 +93,7 @@ export function renderSongInfoHtml(song: Song, renderer: Renderer): string {
     const totalNotes = diff.tap_num + diff.hold_num + diff.slide_num + diff.touch_num + diff.break_num
     return `
       <tr>
-        <td><span class="diff-pill" style="background:${bg_color[i] || bg_color[3]};color:${t_color[i] || '#fff'};">${diffs[i] || i} ${diff.level} (${diff.level_value})</span></td>
+        <td><span class="diff-pill" style="background:${bg_color[i] || bg_color[3]};color:${t_color[i] || '#fff'};">${diffs[i] || i} ${escapeHtml(diff.level)} (${diff.level_value})</span></td>
         <td>${diff.curve?.fit_level_value ? diff.curve.fit_level_value.toFixed(2) : '-'}</td>
         <td><b>${totalNotes}</b></td>
         <td>${diff.tap_num}</td>
@@ -105,7 +111,7 @@ export function renderSongInfoHtml(song: Song, renderer: Renderer): string {
     return `
       <tr>
         <td><span class="diff-pill" style="background:${bg_color[i] || bg_color[3]};color:${t_color[i] || '#fff'};">${diffs[i]}</span></td>
-        <td class="charter">${diff.note_designer || '-'}</td>
+        <td class="charter">${escapeHtml(diff.note_designer || '-')}</td>
         ${achvs.map(a => `<td><b>${computeRa(diff.level_value, a)}</b></td>`).join('')}
       </tr>
     `
@@ -197,15 +203,15 @@ export function renderSongInfoHtml(song: Song, renderer: Renderer): string {
     <img src="${coverUrl}" class="cover" />
     <div class="info">
       <div>
-        <div class="title">${song.title}</div>
-        <div class="artist">${song.artist}</div>
+        <div class="title">${safeTitle}</div>
+        <div class="artist">${safeArtist}</div>
       </div>
       <div class="tags">
         <span class="tag ${typeLabel === 'SD' ? 'sd' : 'dx'}">${typeLabel}</span>
         <span class="tag">ID ${song.id}</span>
         <span class="tag">BPM ${song.bpm}</span>
         <span class="tag">${genreText}</span>
-        ${versionStr ? `<span class="tag">${versionStr}</span>` : ''}
+        ${safeVersion ? `<span class="tag">${safeVersion}</span>` : ''}
       </div>
     </div>
   </div>
@@ -227,7 +233,7 @@ export function renderSongInfoHtml(song: Song, renderer: Renderer): string {
     </table>
   </div>` : ''}
 
-  <div class="footer">${renderer.config.customWatermark || 'Designed for maimai DX'} · Generated by ${renderer.config.botName || 'koishi-plugin-maimaidx'}</div>
+  <div class="footer">${safeWatermark} · Generated by ${safeBotName}</div>
 </body>
 </html>`
 }

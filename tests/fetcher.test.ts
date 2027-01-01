@@ -148,4 +148,45 @@ describe('Fetcher', () => {
     expect(scoresMock.mock.calls[0][1]).toBe(df)
     expect(scoresMock.mock.calls[1][1]).toBe(lxns)
   })
+
+  it('queries targetUsername on DivingFish in getScores without falling back to self', async () => {
+    const scoresMock = vi.fn().mockResolvedValue({ scores: [{ id: 834 }] })
+    const mockClient = { scores: scoresMock } as any
+    const df = new DivingFishProvider()
+    const lxns = new LXNSProvider('dev')
+    const ctx = createMockCtx({ id: 'onebot:123456', source: 'lxns', credentials: 'self-user-token' })
+    const fetcher = new Fetcher(mockClient, df, lxns, new WechatProvider(), baseConfig, ctx)
+
+    const res = await fetcher.getScores({ platform: 'onebot', userId: '123456' }, undefined, 'otherPlayer')
+    expect(res).toEqual({ scores: [{ id: 834 }] })
+    expect(scoresMock).toHaveBeenCalledTimes(1)
+    const passedId: PlayerIdentifier = scoresMock.mock.calls[0][0]
+    expect(passedId.username).toBe('otherPlayer')
+    expect(scoresMock.mock.calls[0][1]).toBe(df)
+  })
+
+  it('falls back to refreshToken when DivingFish on-behalf-of exchange fails', async () => {
+    const playersMock = vi.fn().mockResolvedValue({ name: 'DFRefreshed', rating: 15100 })
+    const bestsMock = vi.fn().mockResolvedValue({ rating: 15100, rating_b35: 10500, rating_b15: 4600, scores_b35: [], scores_b15: [] })
+    const mockClient = { players: playersMock, bests: bestsMock } as any
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce({ ok: false, status: 400, json: async () => ({ error: 'invalid_grant' }) } as any)
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ access_token: 'refreshed-token', expires_in: 3600 }) } as any)
+
+    const ctx = createMockCtx({
+      id: 'onebot:123456',
+      source: 'diving_fish',
+      authType: 'oauth',
+      dfSubject: 'ref:abcdef',
+      refreshToken: 'valid-refresh-token',
+      tokenExpiresAt: 1,
+    })
+    const fetcher = new Fetcher(mockClient, new DivingFishProvider(), new LXNSProvider(), new WechatProvider(), baseConfig, ctx)
+    await fetcher.getBests({ platform: 'onebot', userId: '123456' })
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const passedId: PlayerIdentifier = playersMock.mock.calls[0][0]
+    expect(passedId.access_token).toBe('refreshed-token')
+    expect(ctx.database.upsert).toHaveBeenCalledTimes(1)
+  })
 })

@@ -1,6 +1,7 @@
 import { DivingFishRankingEntry } from 'maimai.js'
 import { Renderer } from '../renderer'
 import { buildNativeThemeChrome } from './native-theme'
+import { escapeHtml } from '../utils/html'
 
 export interface RankingRenderData {
   entries: DivingFishRankingEntry[]
@@ -19,22 +20,24 @@ export function renderRankingHtml(data: RankingRenderData, renderer: Renderer): 
   const native = buildNativeThemeChrome(renderer, 1080)
   const highlightLower = highlightUsername?.trim().toLowerCase()
 
-  const rowsHtml = entries.map((entry, idx) => {
-    const rank = (Number.isFinite(startRank) ? startRank! : (Math.max(1, page) - 1) * entries.length + 1) + idx
-    const isTop1 = rank === 1
-    const isTop2 = rank === 2
-    const isTop3 = rank === 3
-    const isMe = highlightLower && String(entry.username || '').trim().toLowerCase() === highlightLower
-    const rankClass = isTop1 ? 'gold' : isTop2 ? 'silver' : isTop3 ? 'bronze' : ''
+  const rowsHtml = entries.length > 0
+    ? entries.map((entry, idx) => {
+        const rank = (Number.isFinite(startRank) ? startRank! : (Math.max(1, page) - 1) * entries.length + 1) + idx
+        const isTop1 = rank === 1
+        const isTop2 = rank === 2
+        const isTop3 = rank === 3
+        const isMe = highlightLower && String(entry.username || '').trim().toLowerCase() === highlightLower
+        const rankClass = isTop1 ? 'gold' : isTop2 ? 'silver' : isTop3 ? 'bronze' : ''
 
-    return `
-      <div class="item ${isMe ? 'me' : ''}">
-        <div class="rank ${rankClass}">#${rank}</div>
-        <div class="name">${entry.username}</div>
-        <div class="ra">${entry.ra}</div>
-      </div>
-    `
-  }).join('')
+        return `
+          <div class="item ${isMe ? 'me' : ''}">
+            <div class="rank ${rankClass}">#${rank}</div>
+            <div class="name">${escapeHtml(entry.username)}</div>
+            <div class="ra">${entry.ra ?? 0}</div>
+          </div>
+        `
+      }).join('')
+    : '<div style="grid-column:1 / -1;text-align:center;padding:36px 0;color:#6c75a8;font-size:16px;font-weight:700;">暂无排行榜数据</div>'
 
   return `<!DOCTYPE html>
 <html>

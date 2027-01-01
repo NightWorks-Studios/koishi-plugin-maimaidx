@@ -205,7 +205,7 @@ export function applyGuessCommands(ctx: Context, config: Config, client: MaimaiC
         { text: '🎵 再来猜歌', command: '/猜歌' },
         { text: '🖼️ 猜曲绘', command: '/猜曲绘' }
       ])
-      return
+      return next()
     }
 
     const content = session.content?.trim()

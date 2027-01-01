@@ -1,6 +1,6 @@
 import { Context, h } from 'koishi'
 import { Config } from '../config'
-import { MaimaiClient, PlayerBests, ScoreExtend, SongType, current_version } from 'maimai.js'
+import { MaimaiClient, PlayerBests, ScoreExtend, SongType, current_version, all_versions } from 'maimai.js'
 import { Renderer } from '../renderer'
 import { Fetcher, formatMaimaiError } from '../fetcher'
 import { sendMaimaiOutput } from '../utils/qq'
@@ -64,10 +64,13 @@ export async function buildVariantBests(
 
   const b35Pool: ScoreExtend[] = []
   const b15Pool: ScoreExtend[] = []
+  const curIdx = all_versions.indexOf(current_version)
+  const newVersionCutoff = curIdx > 0 ? all_versions[curIdx - 1] : current_version
 
   for (const s of filtered) {
-    const ver = versionMap.get(s.id) ?? 0
-    if (ver >= current_version) b15Pool.push(s)
+    const chartVer = (s as any).version
+    const ver = typeof chartVer === 'number' && chartVer > 0 ? chartVer : (versionMap.get(s.id) ?? 0)
+    if (ver >= newVersionCutoff) b15Pool.push(s)
     else b35Pool.push(s)
   }
 
@@ -130,7 +133,7 @@ export function applyScoreCommands(ctx: Context, config: Config, client: MaimaiC
           const { targetQQ, targetUsername } = parseB50Target(keyword)
           const [{ player }, scoresObj] = await Promise.all([
             fetcher.getBests(session, targetQQ, targetUsername),
-            fetcher.getScores(session, targetQQ),
+            fetcher.getScores(session, targetQQ, targetUsername),
           ])
           const allScores = (scoresObj as any).scores || []
           const variantBests = await buildVariantBests(client, allScores, v.variant)

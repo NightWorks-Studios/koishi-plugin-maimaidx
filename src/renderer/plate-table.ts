@@ -2,6 +2,7 @@ import { Song } from 'maimai.js'
 import { Renderer } from '../renderer'
 import { bg_color, t_color, computeRate, fcl, fsl, normalizeFcKey, normalizeFsKey } from '../data/constants'
 import { buildNativeThemeChrome } from './native-theme'
+import { escapeHtml } from '../utils/html'
 
 export interface PlateTableItem {
   song: Song
@@ -31,12 +32,15 @@ export interface PlateTableData {
 export function renderPlateTableHtml(data: PlateTableData, renderer: Renderer): string {
   const { plateName, playerName, clearedCount, totalCount, items } = data
   const native = buildNativeThemeChrome(renderer, 1360)
-  const plateBannerRel = `mai/plate_version/${plateName}.png`
-  const plateBannerHtml = native.enabled && renderer.hasAsset(plateBannerRel)
+  const isSafePlateFile = plateName.length > 0 && !/[/\\]|\.\.|\0/.test(plateName)
+  const plateBannerRel = isSafePlateFile ? `mai/plate_version/${plateName}.png` : ''
+  const plateBannerHtml = native.enabled && plateBannerRel && renderer.hasAsset(plateBannerRel)
     ? `<img src="${renderer.getAssetUrl(plateBannerRel)}" style="height:56px;width:auto;border-radius:8px;box-shadow:0 3px 10px rgba(40,50,120,0.22);" />`
     : ''
   const percent = totalCount > 0 ? ((clearedCount / totalCount) * 100).toFixed(1) : '0.0'
   const remainedCount = Math.max(0, totalCount - clearedCount)
+  const safePlateName = escapeHtml(plateName)
+  const safePlayerName = playerName ? escapeHtml(playerName) : ''
 
   // 按等级分组（从高到低）
   const levelOrder = ['15', '14+', '14', '13+', '13', '12+', '12', '11+', '11', '10+', '10', '9+', '9', '8+', '8', '7+', '7', '6', '5', '4', '3', '2', '1']
@@ -56,27 +60,29 @@ export function renderPlateTableHtml(data: PlateTableData, renderer: Renderer): 
   })
 
   const sectionsHtml = sortedLevels.map(lv => {
-    const list = groups.get(lv)!.sort((a, b) => Number(a.cleared) - Number(b.cleared) || b.ds - a.ds || a.song.id - b.song.id)
+    const list = groups.get(lv)!.sort((a, b) => Number(a.cleared) - Number(b.cleared) || (Number(b.ds) || 0) - (Number(a.ds) || 0) || a.song.id - b.song.id)
     const lvCleared = list.filter(i => i.cleared).length
     const cards = list.map(item => {
       const coverUrl = renderer.getCoverUrl(item.song.id)
       const diffBg = bg_color[item.levelIndex] || bg_color[3]
       const diffText = t_color[item.levelIndex] || '#fff'
-      const achv = item.score?.achievements
+      const rawAchv = item.score?.achievements
+      const achv = typeof rawAchv === 'number' && Number.isFinite(rawAchv) ? rawAchv : undefined
       const rate = achv !== undefined ? computeRate(achv) : ''
       const fcKey = normalizeFcKey(item.score?.fc)
       const fsKey = normalizeFsKey(item.score?.fs)
       const badgeText = fcKey ? fcl[fcKey] : fsKey ? fsl[fsKey] : rate
+      const safeType = item.type === 'SD' ? 'SD' : 'DX'
 
       return `
         <div class="cell ${item.cleared ? 'done' : 'todo'}">
           <div class="cover-wrap">
             <img src="${coverUrl}" class="cover" />
-            <span class="type-tag ${item.type.toLowerCase()}">${item.type}</span>
+            <span class="type-tag ${safeType.toLowerCase()}">${safeType}</span>
             ${item.cleared ? '<div class="done-mask"><span>CLEAR</span></div>' : ''}
-            ${badgeText ? `<span class="badge-pill">${badgeText}</span>` : ''}
+            ${badgeText ? `<span class="badge-pill">${escapeHtml(badgeText)}</span>` : ''}
           </div>
-          <div class="id-bar" style="background:${diffBg};color:${diffText};">${item.song.id}</div>
+          <div class="id-bar" style="background:${diffBg};color:${diffText};">${escapeHtml(item.song.id)}</div>
           <div class="achv-bar">${achv !== undefined ? `${achv.toFixed(2)}%` : '未游玩'}</div>
         </div>
       `
@@ -85,7 +91,7 @@ export function renderPlateTableHtml(data: PlateTableData, renderer: Renderer): 
     return `
       <div class="group">
         <div class="group-title">
-          <span class="lv-pill">Lv.${lv}</span>
+          <span class="lv-pill">Lv.${escapeHtml(lv)}</span>
           <span class="lv-stat">${lvCleared} / ${list.length}</span>
         </div>
         <div class="cells">${cards}</div>
@@ -271,8 +277,8 @@ ${native.fontCss}
     ${native.logoHtml}
     ${plateBannerHtml}
     <div>
-      <div class="title ${native.enabled ? 'native-title-stroke' : ''}" style="${native.enabled ? 'font-size:38px;' : ''}">「${plateName}」牌子完成表</div>
-      <div class="sub">${playerName ? `玩家：${playerName} · ` : ''}剩余 ${remainedCount} 首未完成（每组内未完成优先置前）</div>
+      <div class="title ${native.enabled ? 'native-title-stroke' : ''}" style="${native.enabled ? 'font-size:38px;' : ''}">「${safePlateName}」牌子完成表</div>
+      <div class="sub">${safePlayerName ? `玩家：${safePlayerName} · ` : ''}剩余 ${remainedCount} 首未完成（每组内未完成优先置前）</div>
     </div>
     <div class="progress-box">
       <div class="progress-meta">

@@ -1,23 +1,26 @@
 import { DivingFishPlayer, LXNSPlayer, Player, PlayerBests, ScoreExtend, RateType, SongType } from 'maimai.js'
 import { Renderer } from '../renderer'
 import { fcl, fsl, normalizeFcKey, normalizeFsKey, bg_color, t_color } from '../data/constants'
+import { escapeHtml } from '../utils/html'
 
-function padRating(rating: number) {
-  return Math.max(0, Math.floor(rating || 0)).toString().padStart(5, '0')
+export function padRating(rating: number): string {
+  const safe = Math.max(0, Math.min(99999, Math.floor(Number(rating) || 0)))
+  return safe.toString().padStart(5, '0')
 }
 
-function getRatingIcon(rating: number) {
+export function getRatingIcon(rating: number): string {
+  const r = Number(rating) || 0
   let num = '01'
-  if (rating < 1000) num = '01'
-  else if (rating < 2000) num = '02'
-  else if (rating < 4000) num = '03'
-  else if (rating < 7000) num = '04'
-  else if (rating < 10000) num = '05'
-  else if (rating < 12000) num = '06'
-  else if (rating < 13000) num = '07'
-  else if (rating < 14000) num = '08'
-  else if (rating < 14500) num = '09'
-  else if (rating < 15000) num = '10'
+  if (r < 1000) num = '01'
+  else if (r < 2000) num = '02'
+  else if (r < 4000) num = '03'
+  else if (r < 7000) num = '04'
+  else if (r < 10000) num = '05'
+  else if (r < 12000) num = '06'
+  else if (r < 13000) num = '07'
+  else if (r < 14000) num = '08'
+  else if (r < 14500) num = '09'
+  else if (r < 15000) num = '10'
   else num = '11'
   return `UI_CMN_DXRating_${num}.png`
 }
@@ -64,7 +67,10 @@ export function renderB50Html(
   variantTitle = 'BEST 50'
 ): string {
   const playerRating = typeof player.rating === 'number' ? player.rating : bests.rating
-  const displayName = (player as DivingFishPlayer).nickname || player.name || 'Unknown'
+  const displayName = escapeHtml((player as DivingFishPlayer).nickname || player.name || 'Unknown')
+  const safeVariantTitle = escapeHtml(variantTitle)
+  const safeWatermark = escapeHtml(renderer.config.customWatermark || 'Designed for maimai DX')
+  const safeBotName = escapeHtml(renderer.config.botName || 'koishi-plugin-maimaidx')
 
   const rawCourseRank =
     typeof (player as DivingFishPlayer).additional_rating === 'number'
@@ -127,7 +133,8 @@ export function renderB50Html(
         : ''
 
       const ratingStr = info.dx_rating?.toString() || '0'
-      const achv = (info.achievements ?? 0).toFixed(4) + '%'
+      const achv = Number(info.achievements ?? 0).toFixed(4) + '%'
+      const dsVal = Number(info.level_value ?? 0)
 
       return `
         <div style="position: absolute; left: ${x}px; top: ${y}px; width: 260px; height: 100px;">
@@ -138,11 +145,11 @@ export function renderB50Html(
           ${fcHtml}
           ${fsHtml}
           ${dxStarHtml}
-          <div style="position:absolute; left:26px; top:98px; color:${idColors[diffIdx]}; font-size:13px; transform:translate(-50%, -50%); font-family: Torus; line-height: 1;">${info.id}</div>
-          <div style="position:absolute; left:93px; top:14px; color:${textColors[diffIdx]}; font-size:14px; font-family: SourceHanSans; transform:translateY(-50%); white-space:nowrap; width:155px; overflow:hidden; text-overflow:ellipsis; line-height: 1;">${info.title}</div>
+          <div style="position:absolute; left:26px; top:98px; color:${idColors[diffIdx]}; font-size:13px; transform:translate(-50%, -50%); font-family: Torus; line-height: 1;">${escapeHtml(info.id)}</div>
+          <div style="position:absolute; left:93px; top:14px; color:${textColors[diffIdx]}; font-size:14px; font-family: SourceHanSans; transform:translateY(-50%); white-space:nowrap; width:155px; overflow:hidden; text-overflow:ellipsis; line-height: 1;">${escapeHtml(info.title)}</div>
           <div style="position:absolute; left:93px; top:38px; color:${textColors[diffIdx]}; font-size:30px; font-family: Torus; transform:translateY(-48%); line-height: 1; letter-spacing: -0.5px;">${achv}</div>
           <div style="position:absolute; left:219px; top:65px; color:${textColors[diffIdx]}; font-size:15px; transform:translate(-50%, -50%); font-family: Torus; line-height: 1;">${info.dx_score || 0}/${info.level_dx_score || (info as any).max_dx_score || 0}</div>
-          <div style="position:absolute; left:93px; top:65px; color:${textColors[diffIdx]}; font-size:15px; transform:translateY(-50%); font-family: Torus; line-height: 1;">${info.level_value} -> ${ratingStr}</div>
+          <div style="position:absolute; left:93px; top:65px; color:${textColors[diffIdx]}; font-size:15px; transform:translateY(-50%); font-family: Torus; line-height: 1;">${dsVal} -> ${ratingStr}</div>
         </div>
       `
     }
@@ -157,7 +164,7 @@ export function renderB50Html(
     })
 
     const variantBadge = variantTitle !== 'BEST 50'
-      ? `<div style="position:absolute; left:1130px; top:105px; padding:8px 18px; border-radius:999px; background:#5c6bc0; color:#fff; font-size:20px; font-weight:800; font-family:SourceHanSans;">${variantTitle}</div>`
+      ? `<div style="position:absolute; left:1130px; top:105px; padding:8px 18px; border-radius:999px; background:#5c6bc0; color:#fff; font-size:20px; font-weight:800; font-family:SourceHanSans;">${safeVariantTitle}</div>`
       : ''
 
     return `<!DOCTYPE html>
@@ -180,9 +187,9 @@ export function renderB50Html(
     <img src="${classLevel}" style="position:absolute; left:620px; top:60px; width:90px; height:54px;" />
     <img src="${shougou}" style="position:absolute; left:435px; top:160px; width:270px; height:27px;" />
     ${variantBadge}
-    <div style="position:absolute; left:445px; top:135px; color:#000; font-size:25px; font-family: SourceHanSans; transform:translateY(-50%); line-height: 1;">${displayName}</div>
+    <div style="position:absolute; left:445px; top:135px; max-width:175px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#000; font-size:25px; font-family: SourceHanSans; transform:translateY(-50%); line-height: 1;">${displayName}</div>
     <div style="position:absolute; left:570px; top:172px; color:#000; font-size:16px; font-family: Torus; transform:translate(-50%, -50%); text-shadow: 0 0 3px #fff, 0 0 3px #fff; line-height: 1;">B35: ${bests.rating_b35} + B15: ${bests.rating_b15} = ${bests.rating}</div>
-    <div style="position:absolute; left:700px; top:1570px; color:#7c81ff; font-size:25px; font-family: SourceHanSans; transform:translate(-50%, -50%); text-shadow: 0 0 4px #fff, 0 0 4px #fff; line-height: 1;">${renderer.config.customWatermark || 'Designed for maimai DX'} Generated by ${renderer.config.botName || 'koishi-plugin-maimaidx'}</div>
+    <div style="position:absolute; left:700px; top:1570px; color:#7c81ff; font-size:25px; font-family: SourceHanSans; transform:translate(-50%, -50%); text-shadow: 0 0 4px #fff, 0 0 4px #fff; line-height: 1;">${safeWatermark} Generated by ${safeBotName}</div>
     ${sdHtml}
     ${dxHtml}
   </body>
@@ -201,7 +208,6 @@ export function renderB50Html(
     const fsKey = normalizeFsKey(info.fs)
     const dxStars = getDxStar(info)
 
-    // 保留资源引用标记以便测试校验与语义清晰
     const fcLabel = fcKey ? fcl[fcKey] : ''
     const fsLabel = fsKey ? fsl[fsKey] : ''
 
@@ -210,19 +216,19 @@ export function renderB50Html(
         <div class="cover-box">
           <img src="${coverUrl}" class="cover" />
           <span class="type-pill ${typeLabel.toLowerCase()}">${typeLabel}</span>
-          <span class="song-id">${info.id}</span>
+          <span class="song-id">${escapeHtml(info.id)}</span>
         </div>
         <div class="meta">
-          <div class="song-title">${info.title}</div>
-          <div class="achv">${(info.achievements ?? 0).toFixed(4)}%</div>
+          <div class="song-title">${escapeHtml(info.title)}</div>
+          <div class="achv">${Number(info.achievements ?? 0).toFixed(4)}%</div>
           <div class="sub-row">
-            <span>${info.level_value.toFixed(1)} → <b>${info.dx_rating || 0}</b></span>
+            <span>${Number(info.level_value ?? 0).toFixed(1)} → <b>${info.dx_rating || 0}</b></span>
             <span>#${rankNum}</span>
           </div>
           <div class="badges">
-            ${rateName ? `<span class="badge rate" data-asset="${renderer.getAssetUrl(`mai/pic/UI_TTR_Rank_${rateName}.png`)}">${formatRateBadge(rateName)}</span>` : ''}
-            ${fcLabel ? `<span class="badge fc" data-asset="${renderer.getAssetUrl(`mai/pic/UI_MSS_MBase_Icon_${fcLabel}.png`)}">${fcLabel.replace('p', '+')}</span>` : ''}
-            ${fsLabel ? `<span class="badge fs" data-asset="${renderer.getAssetUrl(`mai/pic/UI_MSS_MBase_Icon_${fsLabel}.png`)}">${fsLabel.replace('p', '+')}</span>` : ''}
+            ${rateName ? `<span class="badge rate" data-asset="${renderer.getAssetUrl(`mai/pic/UI_TTR_Rank_${rateName}.png`)}">${escapeHtml(formatRateBadge(rateName))}</span>` : ''}
+            ${fcLabel ? `<span class="badge fc" data-asset="${renderer.getAssetUrl(`mai/pic/UI_MSS_MBase_Icon_${fcLabel}.png`)}">${escapeHtml(fcLabel.replace('p', '+'))}</span>` : ''}
+            ${fsLabel ? `<span class="badge fs" data-asset="${renderer.getAssetUrl(`mai/pic/UI_MSS_MBase_Icon_${fsLabel}.png`)}">${escapeHtml(fsLabel.replace('p', '+'))}</span>` : ''}
             ${dxStars > 0 ? `<span class="badge star">★${dxStars}</span>` : ''}
           </div>
         </div>
@@ -406,7 +412,7 @@ export function renderB50Html(
 <body>
   <div class="header" data-dani="${renderer.getAssetUrl('mai/pic/UI_DNM_DaniPlate_' + matchLevelSuffix + '.png')}" data-class="${renderer.getAssetUrl(`mai/pic/UI_FBR_Class_${rawClassRank.toString().padStart(2, '0')}.png`)}">
     <div>
-      <div class="brand">maimai DX <span class="variant-pill">${variantTitle}</span></div>
+      <div class="brand">maimai DX <span class="variant-pill">${safeVariantTitle}</span></div>
       <div class="player-row">
         <span>${displayName}</span>
         <span class="rank-tag">段位 #${matchLevelSuffix}</span>
@@ -425,7 +431,7 @@ export function renderB50Html(
   <div class="section-bar"><span>当前版本新曲 B15 (${bests.scores_b15.length})</span><span>Subtotal: ${bests.rating_b15}</span></div>
   <div class="grid">${bests.scores_b15.map((s, i) => renderModernCard(s, i + 1)).join('')}</div>
 
-  <div class="footer">${renderer.config.customWatermark || 'Designed for maimai DX'} · Generated by ${renderer.config.botName || 'koishi-plugin-maimaidx'}</div>
+  <div class="footer">${safeWatermark} · Generated by ${safeBotName}</div>
 </body>
 </html>`
 }
