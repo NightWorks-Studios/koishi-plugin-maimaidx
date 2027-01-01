@@ -29,5 +29,16 @@
     "koishi": "^4.18.0",
     "typescript": "^5.7.0",
     "vitest": "^2.1.8"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NightWorks-Studios/koishi-plugin-maimaidx.git"
+  },
+  "homepage": "https://github.com/NightWorks-Studios/koishi-plugin-maimaidx",
+  "bugs": {
+    "url": "https://github.com/NightWorks-Studios/koishi-plugin-maimaidx/issues"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
