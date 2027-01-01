@@ -11,6 +11,8 @@ import {
   MaimaiScores,
   MaimaiSongs,
   DivingFishRankingEntry,
+  RatingTrend,
+  Score,
   DeprecatedEndpointError,
   InvalidDeveloperTokenError,
   InvalidTokenError,
@@ -36,6 +38,14 @@ export interface OAuthTokenResponse {
   expires_in?: number
   refresh_token?: string
   scope?: string
+}
+
+export interface LxnsActivityData {
+  player: any
+  heatmap: Record<string, number>
+  trend: RatingTrend[]
+  recentScores: Score[]
+  songTitleMap?: Record<number, string>
 }
 
 /**
@@ -517,6 +527,72 @@ export class Fetcher {
     } catch (e: unknown) {
       throw new Error(`获取排行榜失败：${formatMaimaiError(e)}`)
     }
+  }
+
+  /** 获取落雪游玩热力图、Rating 趋势与近期游玩记录 */
+  async getLxnsActivity(session: any, targetQQ?: number): Promise<LxnsActivityData> {
+    const isSelf = !targetQQ || (session?.userId === targetQQ.toString())
+    let identifier: PlayerIdentifier | null = null
+
+    if (isSelf) {
+      const bound = await this.getBoundPlayer(session)
+      if (bound && bound.source === 'lxns') {
+        const resolved = await this._resolveBoundProviderAndIdentifier(bound, Number(session?.userId))
+        identifier = resolved.identifier
+      }
+    }
+
+    if (!identifier) {
+      const qq = targetQQ || Number(session?.userId)
+      if (!Number.isFinite(qq) || qq <= 0) {
+        throw new Error('无法识别落雪账号标识，请先使用「绑定落雪」或在命令后指定 QQ 号。')
+      }
+      identifier = new PlayerIdentifier({ qq })
+    }
+
+    const [playerRes, heatmapRes, trendRes, recentRes] = await Promise.allSettled([
+      this.client.players(identifier, this.lxns),
+      this.client.heatmap(identifier, this.lxns),
+      this.client.trend(identifier, this.lxns),
+      this.lxns.get_records(identifier, this.client),
+    ])
+
+    if (
+      playerRes.status === 'rejected' &&
+      heatmapRes.status === 'rejected' &&
+      trendRes.status === 'rejected'
+    ) {
+      throw new Error(`获取落雪游玩数据失败：${formatMaimaiError(playerRes.reason || heatmapRes.reason || trendRes.reason)}`)
+    }
+
+    const player = playerRes.status === 'fulfilled'
+      ? playerRes.value
+      : { name: String(targetQQ || session?.userId || 'Unknown'), rating: 0 }
+    const heatmap = heatmapRes.status === 'fulfilled' && heatmapRes.value && typeof heatmapRes.value === 'object'
+      ? heatmapRes.value
+      : {}
+    const trend = trendRes.status === 'fulfilled' && Array.isArray(trendRes.value)
+      ? trendRes.value
+      : []
+    const recentScores = recentRes.status === 'fulfilled' && Array.isArray(recentRes.value)
+      ? recentRes.value
+      : []
+
+    let songTitleMap: Record<number, string> | undefined
+    if (recentScores.length > 0 && typeof this.client.songs === 'function') {
+      try {
+        const songsObj = await this.client.songs()
+        const allSongs = await songsObj.get_all()
+        songTitleMap = {}
+        for (const s of allSongs) {
+          songTitleMap[s.id] = s.title
+        }
+      } catch {
+        // 曲名映射非必需，失败时回退为曲目 ID
+      }
+    }
+
+    return { player, heatmap, trend, recentScores, songTitleMap }
   }
 
   /** 获取歌曲库 */

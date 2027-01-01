@@ -8,6 +8,8 @@ import { renderHelpHtml } from './renderer/help'
 import { renderPlateTableHtml, PlateTableData } from './renderer/plate-table'
 import { renderAnalysisHtml } from './renderer/analysis'
 import { renderRankingHtml, RankingRenderData } from './renderer/ranking'
+import { renderActivityHtml } from './renderer/activity'
+import type { LxnsActivityData } from './fetcher'
 import { renderTextToImageHtml } from './utils/text-image'
 import { DivingFishPlayer, LXNSPlayer, Player, PlayerBests, Song, DivingFishProvider, LXNSProvider, normalizeSongId } from 'maimai.js'
 import { readFileSync, existsSync, statSync } from 'fs'
@@ -193,6 +195,12 @@ export class Renderer {
   public async renderRanking(data: RankingRenderData): Promise<any> {
     const html = renderRankingHtml(data, this)
     return await this._screenshot(html, 1080, 900)
+  }
+
+  public async renderActivity(data: LxnsActivityData): Promise<any> {
+    const html = renderActivityHtml(data, this)
+    const hasRecent = (data.recentScores?.length || 0) > 0
+    return await this._screenshot(html, 1200, hasRecent ? 1160 : 920)
   }
 
   public async renderTextImage(text: string): Promise<any> {

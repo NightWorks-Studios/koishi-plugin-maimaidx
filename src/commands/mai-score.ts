@@ -7,7 +7,19 @@ import { sendMaimaiOutput, buildClickableList } from '../utils/qq'
 import { computeScoreFromDsAndAchv, diffs, getFcRank } from '../data/constants'
 import { findSongByKeyword, getPrimaryDifficulties } from '../utils/song-lookup'
 
-export type B50Variant = 'ap50' | 'fc50' | 'dx50' | 'achv50'
+export type B50Variant =
+  | 'ap50'
+  | 'app50'
+  | 'fc50'
+  | 'dx50'
+  | 'achv50'
+  | 'fit50'
+  | 'all50'
+  | 'cun50'
+  | 'suo50'
+  | 'remaster50'
+  | 'master50'
+  | 'expert50'
 
 export function parseB50Target(keyword?: string): { targetQQ?: number; targetUsername?: string } {
   if (!keyword) return {}
@@ -28,7 +40,7 @@ export function parseB50Target(keyword?: string): { targetQQ?: number; targetUse
 }
 
 /**
- * 从全量成绩中构建分表 B50（AP50 / FC50 / DX50 / 达成率50）
+ * 从全量成绩中构建分表与趣味 B50（AP50 / AP+50 / FC50 / DX50 / 达成率50 / 拟合50 / 全曲50 / 寸止50 / 锁血50 / 单难度50）
  */
 export async function buildVariantBests(
   client: MaimaiClient,
@@ -38,16 +50,61 @@ export async function buildVariantBests(
   const songsClient = await client.songs()
   const allSongs = await songsClient.get_all()
   const versionMap = new Map<number, number>()
+  const fitDsMap = new Map<string, number>()
+
   for (const s of allSongs) {
     versionMap.set(s.id, s.version)
+    const stdDiffs = s.difficulties?.standard || []
+    for (let i = 0; i < stdDiffs.length; i++) {
+      const fit = stdDiffs[i]?.curve?.fit_level_value
+      if (typeof fit === 'number' && Number.isFinite(fit) && fit > 0) {
+        fitDsMap.set(`${s.id}:${SongType.STANDARD}:${i}`, fit)
+      }
+    }
+    const dxDiffs = s.difficulties?.dx || []
+    for (let i = 0; i < dxDiffs.length; i++) {
+      const fit = dxDiffs[i]?.curve?.fit_level_value
+      if (typeof fit === 'number' && Number.isFinite(fit) && fit > 0) {
+        fitDsMap.set(`${s.id}:${SongType.DX}:${i}`, fit)
+      }
+    }
   }
 
   let filtered = allScores.filter(s => s.type !== SongType.UTAGE)
 
   if (variant === 'ap50') {
     filtered = filtered.filter(s => getFcRank(s.fc) >= 2)
+  } else if (variant === 'app50') {
+    filtered = filtered.filter(s => getFcRank(s.fc) >= 3)
   } else if (variant === 'fc50') {
     filtered = filtered.filter(s => getFcRank(s.fc) >= 0)
+  } else if (variant === 'cun50') {
+    filtered = filtered.filter(s => {
+      const a = Number(s.achievements) || 0
+      return a >= 99.5 && a < 100.5
+    })
+  } else if (variant === 'suo50') {
+    filtered = filtered.filter(s => {
+      const a = Number(s.achievements) || 0
+      return a >= 97.0 && a < 100.0
+    })
+  } else if (variant === 'remaster50') {
+    filtered = filtered.filter(s => s.level_index === 4)
+  } else if (variant === 'master50') {
+    filtered = filtered.filter(s => s.level_index === 3)
+  } else if (variant === 'expert50') {
+    filtered = filtered.filter(s => s.level_index === 2)
+  } else if (variant === 'fit50') {
+    filtered = filtered.map(s => {
+      const fitDs = fitDsMap.get(`${s.id}:${s.type}:${s.level_index}`) ?? Number(s.level_value ?? 0)
+      const achv = Number(s.achievements) || 0
+      const fitRa = computeScoreFromDsAndAchv(fitDs, achv, s.fc as any)
+      return {
+        ...s,
+        level_value: Number(fitDs.toFixed(2)),
+        dx_rating: fitRa,
+      } as ScoreExtend
+    })
   }
 
   const comparator = (a: ScoreExtend, b: ScoreExtend) => {
@@ -59,7 +116,32 @@ export async function buildVariantBests(
     if (variant === 'achv50') {
       return (b.achievements || 0) - (a.achievements || 0) || (b.dx_rating || 0) - (a.dx_rating || 0)
     }
+    if (variant === 'cun50') {
+      const gap = (x: ScoreExtend) => {
+        const a = Number(x.achievements) || 0
+        return a < 100.0 ? 100.0 - a : 100.5 - a
+      }
+      return (b.dx_rating || 0) - (a.dx_rating || 0) || gap(a) - gap(b)
+    }
+    if (variant === 'suo50') {
+      return (Number(b.level_value) || 0) - (Number(a.level_value) || 0) || (b.dx_rating || 0) - (a.dx_rating || 0) || (b.achievements || 0) - (a.achievements || 0)
+    }
     return (b.dx_rating || 0) - (a.dx_rating || 0) || (b.achievements || 0) - (a.achievements || 0)
+  }
+
+  if (variant === 'all50') {
+    const sorted = [...filtered].sort(comparator)
+    const scores_b35 = sorted.slice(0, 35)
+    const scores_b15 = sorted.slice(35, 50)
+    const rating_b35 = scores_b35.reduce((acc, s) => acc + (s.dx_rating || 0), 0)
+    const rating_b15 = scores_b15.reduce((acc, s) => acc + (s.dx_rating || 0), 0)
+    return {
+      rating: rating_b35 + rating_b15,
+      rating_b35,
+      rating_b15,
+      scores_b35,
+      scores_b15,
+    } as PlayerBests
   }
 
   const b35Pool: ScoreExtend[] = []
@@ -108,13 +190,14 @@ export function applyScoreCommands(ctx: Context, config: Config, client: MaimaiC
         return await sendMaimaiOutput(ctx, session, config, imageNode, [
           [
             { text: '📊 底力分析', command: '/底力分析' },
+            { text: '📈 热力图/趋势', command: '/热力图' },
             { text: '🏆 我的排名', command: '/我的排名' }
           ],
           [
             { text: '✨ AP50', command: '/ap50' },
             { text: '🔥 FC50', command: '/fc50' },
-            { text: '💎 DX50', command: '/dx50' },
-            { text: '🎯 锁分50', command: '/achv50' }
+            { text: '📐 拟合50', command: '/fit50' },
+            { text: '😅 寸止50', command: '/cun50' }
           ]
         ])
       } catch (e: unknown) {
@@ -122,12 +205,20 @@ export function applyScoreCommands(ctx: Context, config: Config, client: MaimaiC
       }
     })
 
-  // 分表 B50 系列：ap50 / fc50 / dx50 / 达成率50
+  // 分表与趣味 B50 系列
   const variants: Array<{ cmd: string; aliases: string[]; variant: B50Variant; title: string; desc: string }> = [
     { cmd: 'maimai.ap50', aliases: ['ap50', 'AP50'], variant: 'ap50', title: 'AP 50', desc: '查询仅含 AP/AP+ 成绩的 Best 50' },
+    { cmd: 'maimai.app50', aliases: ['app50', 'ap+50', 'AP+50'], variant: 'app50', title: 'AP+ 50', desc: '查询仅含 AP+ 理论值成绩的 Best 50' },
     { cmd: 'maimai.fc50', aliases: ['fc50', 'FC50'], variant: 'fc50', title: 'FC 50', desc: '查询仅含 FC 及以上成绩的 Best 50' },
     { cmd: 'maimai.dx50', aliases: ['dx50', 'DX50', 'dx分50'], variant: 'dx50', title: 'DX SCORE 50', desc: '按 DX 分数达成占比排序的 Top 50' },
     { cmd: 'maimai.achv50', aliases: ['achv50', '达成率50', '锁分50'], variant: 'achv50', title: 'ACHIEVEMENT 50', desc: '按单曲达成率降序排序的 Top 50' },
+    { cmd: 'maimai.fit50', aliases: ['fit50', 'f50', '拟合b50', '拟合50'], variant: 'fit50', title: 'FIT BEST 50', desc: '按全服拟合定数重新计算单曲 Rating 的 Best 50' },
+    { cmd: 'maimai.all50', aliases: ['all50', 'ab50', '全曲b50', '全曲50'], variant: 'all50', title: 'ALL BEST 50', desc: '不区分新旧版本、按全局单曲 Rating 取前 50 的 Best 50' },
+    { cmd: 'maimai.cun50', aliases: ['cun50', 'c50', '寸b50', '寸50', '寸止50'], variant: 'cun50', title: '寸止 BEST 50', desc: '专收 99.5%~100.5%（寸鸟/寸鸟加）遗憾成绩的 Best 50' },
+    { cmd: 'maimai.suo50', aliases: ['suo50', 's50', '锁血b50', '锁血50'], variant: 'suo50', title: '锁血 BEST 50', desc: '筛选 97%~100% 高定数硬扛成绩的 Best 50' },
+    { cmd: 'maimai.remaster50', aliases: ['remaster50', '白谱b50', '白b50', '白50'], variant: 'remaster50', title: 'Re:MASTER 50', desc: '仅含 Re:MASTER（白谱）成绩的 Best 50' },
+    { cmd: 'maimai.master50', aliases: ['master50', '紫谱b50', '紫b50', '紫50'], variant: 'master50', title: 'MASTER 50', desc: '仅含 MASTER（紫谱）成绩的 Best 50' },
+    { cmd: 'maimai.expert50', aliases: ['expert50', '红谱b50', '红b50', '红50'], variant: 'expert50', title: 'EXPERT 50', desc: '仅含 EXPERT（红谱）成绩的 Best 50' },
   ]
 
   for (const v of variants) {
@@ -172,11 +263,38 @@ export function applyScoreCommands(ctx: Context, config: Config, client: MaimaiC
         const imageNode = await renderer.renderAnalysis(player, bests)
         return await sendMaimaiOutput(ctx, session, config, imageNode, [
           { text: '🎯 标准 B50', command: '/b50' },
-          { text: '✨ AP50', command: '/ap50' },
+          { text: '📈 热力图/趋势', command: '/热力图' },
+          { text: '📐 拟合50', command: '/fit50' },
           { text: '🏆 我的排名', command: '/我的排名' }
         ])
       } catch (e: unknown) {
         return `生成底力分析失败：${formatMaimaiError(e)}`
+      }
+    })
+
+
+  // 落雪游玩热力图与 Rating 趋势图
+  ctx.command('maimai.activity [keyword:text]', '查询落雪查分器游玩热力图与 Rating 成长趋势')
+    .alias('热力图', '趋势图', '成长曲线', '出勤记录', 'activity')
+    .usage('基于落雪查分器（LXNS）生成近 26 周游玩热力图、Rating 成长曲线与近期游玩记录。不带参数查询自己，支持带 QQ 号或 @提及。')
+    .example('热力图')
+    .example('趋势图 12345678')
+    .action(async ({ session }, keyword) => {
+      if (!session) return
+      try {
+        const { targetQQ, targetUsername } = parseB50Target(keyword)
+        if (targetUsername) {
+          return '热力图与趋势图由落雪查分器（LXNS）提供，不支持按水鱼用户名查询，请直接输入「热力图」或指定 QQ 号 / @提及。'
+        }
+        const activityData = await fetcher.getLxnsActivity(session, targetQQ)
+        const imageNode = await renderer.renderActivity(activityData)
+        return await sendMaimaiOutput(ctx, session, config, imageNode, [
+          { text: '🎯 标准 B50', command: '/b50' },
+          { text: '📊 底力分析', command: '/底力分析' },
+          { text: '📐 拟合 B50', command: '/fit50' }
+        ])
+      } catch (e: unknown) {
+        return `生成热力图/趋势图失败：${formatMaimaiError(e)}`
       }
     })
 
