@@ -11,12 +11,15 @@ import {
   MaimaiScores,
   MaimaiSongs,
   DivingFishRankingEntry,
+  RatingTrend,
+  Score,
   DeprecatedEndpointError,
   InvalidDeveloperTokenError,
   InvalidTokenError,
   PrivacyLimitationError,
   InvalidPlayerIdentifierError,
   RateLimitError,
+  OAuthPendingError,
 } from 'maimai.js'
 import type { MaimaidxBind } from './index'
 
@@ -37,6 +40,14 @@ export interface OAuthTokenResponse {
   scope?: string
 }
 
+export interface LxnsActivityData {
+  player: any
+  heatmap: Record<string, number>
+  trend: RatingTrend[]
+  recentScores: Score[]
+  songTitleMap?: Record<number, string>
+}
+
 /**
  * 将 maimai.js 2.0 的结构化异常转换为清晰的中文用户提示
  */
@@ -55,6 +66,9 @@ export function formatMaimaiError(err: unknown): string {
   }
   if (err instanceof InvalidPlayerIdentifierError) {
     return '未找到对应玩家或账号标识无效，请检查绑定的用户名、QQ 号或好友码是否正确。'
+  }
+  if (err instanceof OAuthPendingError) {
+    return 'OAuth 授权尚未完成，请在浏览器中点击确认授权。'
   }
   if (err instanceof RateLimitError) {
     return '查分器接口请求过于频繁，请稍后再试。'
@@ -100,27 +114,26 @@ export class Fetcher {
   }
 
   /**
-   * 发起水鱼 OAuth 2.0 设备码授权流程 (RFC 8628)
+   * 发起水鱼 OAuth 2.0 设备码授权流程 (RFC 8628)，委托 maimai.js 2.1 SDK
    */
-  async startDivingFishDeviceAuth(): Promise<DivingFishDeviceAuthResponse> {
+  async startDivingFishDeviceAuth(externalId?: string): Promise<DivingFishDeviceAuthResponse> {
     const clientId = this.config.dfClientId?.trim()
     if (!clientId) {
       throw new Error('管理员尚未配置水鱼 OAuth Client ID (dfClientId)')
     }
-    const body = new URLSearchParams({
-      client_id: clientId,
-      scope: this.config.dfOAuthScope || 'prober:read:records prober:read:profile',
-    })
-    const resp = await fetch(`${this.df.oauth_base_url}oauth/device_authorization`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: body.toString(),
-    })
-    const data: any = await resp.json().catch(() => ({}))
-    if (!resp.ok || !data.device_code) {
-      throw new Error(data.error_description || data.error || `水鱼设备码授权发起失败 (HTTP ${resp.status})`)
-    }
-    return data as DivingFishDeviceAuthResponse
+    const clientSecret = this.config.dfClientSecret?.trim() || undefined
+    const subjectRef = externalId
+      ? await DivingFishProvider.computeSubjectRef(clientId, externalId)
+      : undefined
+    return await this.df.start_device_authorization(
+      {
+        client_id: clientId,
+        client_secret: clientSecret,
+        scope: this.config.dfOAuthScope?.trim() || 'prober.records.read',
+        subject_ref: subjectRef,
+      },
+      this.client
+    )
   }
 
   /**
@@ -136,29 +149,27 @@ export class Fetcher {
 
     while (Date.now() < deadline) {
       await new Promise(resolve => setTimeout(resolve, waitMs))
-      const params = new URLSearchParams({
-        grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-        device_code: deviceCode,
-        client_id: clientId,
-      })
-      if (this.config.dfClientSecret?.trim()) {
-        params.set('client_secret', this.config.dfClientSecret.trim())
+      try {
+        const data = await this.df.exchange_oauth_token(
+          {
+            grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+            device_code: deviceCode,
+            client_id: clientId,
+            client_secret: this.config.dfClientSecret?.trim() || undefined,
+          },
+          this.client
+        )
+        if (data.access_token) {
+          return data
+        }
+      } catch (err: unknown) {
+        if (err instanceof OAuthPendingError) continue
+        if (err instanceof RateLimitError) {
+          waitMs += 5000
+          continue
+        }
+        throw err
       }
-      const resp = await fetch(`${this.df.oauth_base_url}oauth/token`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: params.toString(),
-      })
-      const data: any = await resp.json().catch(() => ({}))
-      if (resp.ok && data.access_token) {
-        return data as OAuthTokenResponse
-      }
-      if (data.error === 'authorization_pending') continue
-      if (data.error === 'slow_down') {
-        waitMs += 5000
-        continue
-      }
-      throw new Error(data.error_description || data.error || `设备码授权失败 (HTTP ${resp.status})`)
     }
     throw new Error('水鱼 OAuth 授权超时，请重新发起绑定。')
   }
@@ -176,21 +187,17 @@ export class Fetcher {
     if (!clientId || !clientSecret) {
       throw new InvalidTokenError('未配置水鱼 OAuth Client ID / Client Secret，无法执行 on-behalf-of 换取。')
     }
-    const params = new URLSearchParams({
-      grant_type: 'urn:diving-fish:oauth:grant-type:on-behalf-of',
-      client_id: clientId,
-      client_secret: clientSecret,
-      subject,
-      scope: this.config.dfOAuthScope || 'prober:read:records prober:read:profile',
-    })
-    const resp = await fetch(`${this.df.oauth_base_url}oauth/token`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: params.toString(),
-    })
-    const data: any = await resp.json().catch(() => ({}))
-    if (!resp.ok || !data.access_token) {
-      throw new InvalidTokenError(data.error_description || data.error || `水鱼 OAuth 换取 Token 失败 (HTTP ${resp.status})`)
+    const data = await this.df.get_on_behalf_of_token(
+      {
+        client_id: clientId,
+        client_secret: clientSecret,
+        subject,
+        scope: this.config.dfOAuthScope?.trim() || 'prober.records.read',
+      },
+      this.client
+    )
+    if (!data.access_token) {
+      throw new InvalidTokenError('水鱼 OAuth 换取 Token 返回为空')
     }
     const expiresIn = Number(data.expires_in) || 3600
     this.dfOboCache.set(subject, {
@@ -201,20 +208,17 @@ export class Fetcher {
   }
 
   /**
-   * 构造落雪 OAuth 2.0 授权链接
+   * 构造落雪 OAuth 2.0 授权链接（未配置回调地址时默认使用 urn:ietf:wg:oauth:2.0:oob）
    */
   getLxnsAuthorizeUrl(state?: string): string | null {
     const clientId = this.config.lxnsClientId?.trim()
-    const redirectUri = this.config.lxnsRedirectUri?.trim()
-    if (!clientId || !redirectUri) return null
-    const params = new URLSearchParams({
-      response_type: 'code',
+    if (!clientId) return null
+    return this.lxns.build_oauth_authorize_url({
       client_id: clientId,
-      redirect_uri: redirectUri,
+      redirect_uri: this.config.lxnsRedirectUri?.trim() || undefined,
       scope: 'read_user_profile read_player read_scores',
+      state,
     })
-    if (state) params.set('state', state)
-    return `https://maimai.lxns.net/oauth/authorize?${params.toString()}`
   }
 
   /**
@@ -261,24 +265,15 @@ export class Fetcher {
     if (!clientId) {
       throw new InvalidTokenError('未配置水鱼 OAuth Client ID，无法刷新授权。')
     }
-    const params = new URLSearchParams({
-      grant_type: 'refresh_token',
-      refresh_token: refreshToken,
-      client_id: clientId,
-    })
-    if (this.config.dfClientSecret?.trim()) {
-      params.set('client_secret', this.config.dfClientSecret.trim())
-    }
-    const resp = await fetch(`${this.df.oauth_base_url}oauth/token`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: params.toString(),
-    })
-    const data: any = await resp.json().catch(() => ({}))
-    if (!resp.ok || !data.access_token) {
-      throw new InvalidTokenError(data.error_description || data.error || `水鱼 OAuth 刷新失败 (HTTP ${resp.status})`)
-    }
-    return data as OAuthTokenResponse
+    return await this.df.exchange_oauth_token(
+      {
+        grant_type: 'refresh_token',
+        refresh_token: refreshToken,
+        client_id: clientId,
+        client_secret: this.config.dfClientSecret?.trim() || undefined,
+      },
+      this.client
+    )
   }
 
   /**
@@ -532,6 +527,72 @@ export class Fetcher {
     } catch (e: unknown) {
       throw new Error(`获取排行榜失败：${formatMaimaiError(e)}`)
     }
+  }
+
+  /** 获取落雪游玩热力图、Rating 趋势与近期游玩记录 */
+  async getLxnsActivity(session: any, targetQQ?: number): Promise<LxnsActivityData> {
+    const isSelf = !targetQQ || (session?.userId === targetQQ.toString())
+    let identifier: PlayerIdentifier | null = null
+
+    if (isSelf) {
+      const bound = await this.getBoundPlayer(session)
+      if (bound && bound.source === 'lxns') {
+        const resolved = await this._resolveBoundProviderAndIdentifier(bound, Number(session?.userId))
+        identifier = resolved.identifier
+      }
+    }
+
+    if (!identifier) {
+      const qq = targetQQ || Number(session?.userId)
+      if (!Number.isFinite(qq) || qq <= 0) {
+        throw new Error('无法识别落雪账号标识，请先使用「绑定落雪」或在命令后指定 QQ 号。')
+      }
+      identifier = new PlayerIdentifier({ qq })
+    }
+
+    const [playerRes, heatmapRes, trendRes, recentRes] = await Promise.allSettled([
+      this.client.players(identifier, this.lxns),
+      this.client.heatmap(identifier, this.lxns),
+      this.client.trend(identifier, this.lxns),
+      this.lxns.get_records(identifier, this.client),
+    ])
+
+    if (
+      playerRes.status === 'rejected' &&
+      heatmapRes.status === 'rejected' &&
+      trendRes.status === 'rejected'
+    ) {
+      throw new Error(`获取落雪游玩数据失败：${formatMaimaiError(playerRes.reason || heatmapRes.reason || trendRes.reason)}`)
+    }
+
+    const player = playerRes.status === 'fulfilled'
+      ? playerRes.value
+      : { name: String(targetQQ || session?.userId || 'Unknown'), rating: 0 }
+    const heatmap = heatmapRes.status === 'fulfilled' && heatmapRes.value && typeof heatmapRes.value === 'object'
+      ? heatmapRes.value
+      : {}
+    const trend = trendRes.status === 'fulfilled' && Array.isArray(trendRes.value)
+      ? trendRes.value
+      : []
+    const recentScores = recentRes.status === 'fulfilled' && Array.isArray(recentRes.value)
+      ? recentRes.value
+      : []
+
+    let songTitleMap: Record<number, string> | undefined
+    if (recentScores.length > 0 && typeof this.client.songs === 'function') {
+      try {
+        const songsObj = await this.client.songs()
+        const allSongs = await songsObj.get_all()
+        songTitleMap = {}
+        for (const s of allSongs) {
+          songTitleMap[s.id] = s.title
+        }
+      } catch {
+        // 曲名映射非必需，失败时回退为曲目 ID
+      }
+    }
+
+    return { player, heatmap, trend, recentScores, songTitleMap }
   }
 
   /** 获取歌曲库 */

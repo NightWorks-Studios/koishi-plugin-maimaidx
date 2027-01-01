@@ -10,6 +10,7 @@ import {
   PrivacyLimitationError,
   InvalidPlayerIdentifierError,
   RateLimitError,
+  OAuthPendingError,
 } from 'maimai.js'
 import { Fetcher, formatMaimaiError } from '../src/fetcher'
 import type { Config } from '../src/config'
@@ -20,7 +21,7 @@ const baseConfig: Config = {
   dfToken: '',
   dfClientId: 'test-client-id',
   dfClientSecret: 'test-client-secret',
-  dfOAuthScope: 'prober:read:records prober:read:profile',
+  dfOAuthScope: 'prober.records.read',
   lxnsToken: 'bot-dev-lxns-token',
   botName: 'TestBot',
   customWatermark: 'Test',
@@ -54,6 +55,7 @@ describe('formatMaimaiError', () => {
     expect(formatMaimaiError(new InvalidTokenError('bad user'))).toContain('OAuth')
     expect(formatMaimaiError(new PrivacyLimitationError('private'))).toContain('隐私')
     expect(formatMaimaiError(new InvalidPlayerIdentifierError('missing'))).toContain('未找到')
+    expect(formatMaimaiError(new OAuthPendingError('pending'))).toContain('确认授权')
     expect(formatMaimaiError(new RateLimitError('slow'))).toContain('频繁')
   })
 })
@@ -95,11 +97,12 @@ describe('Fetcher', () => {
     const playersMock = vi.fn().mockResolvedValue({ name: 'DFOAuthUser', rating: 15500 })
     const bestsMock = vi.fn().mockResolvedValue({ rating: 15500, rating_b35: 11000, rating_b15: 4500, scores_b35: [], scores_b15: [] })
     const mockClient = { players: playersMock, bests: bestsMock } as any
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => ({ access_token: 'df-obo-access-token', expires_in: 3600 }),
-    } as any)
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ access_token: 'df-obo-access-token', expires_in: 3600 }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    )
 
     const ctx = createMockCtx({
       id: 'onebot:123456',
@@ -170,8 +173,8 @@ describe('Fetcher', () => {
     const bestsMock = vi.fn().mockResolvedValue({ rating: 15100, rating_b35: 10500, rating_b15: 4600, scores_b35: [], scores_b15: [] })
     const mockClient = { players: playersMock, bests: bestsMock } as any
     const fetchMock = vi.spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce({ ok: false, status: 400, json: async () => ({ error: 'invalid_grant' }) } as any)
-      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ access_token: 'refreshed-token', expires_in: 3600 }) } as any)
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ access_token: 'refreshed-token', expires_in: 3600 }), { status: 200 }))
 
     const ctx = createMockCtx({
       id: 'onebot:123456',
@@ -188,5 +191,21 @@ describe('Fetcher', () => {
     const passedId: PlayerIdentifier = playersMock.mock.calls[0][0]
     expect(passedId.access_token).toBe('refreshed-token')
     expect(ctx.database.upsert).toHaveBeenCalledTimes(1)
+  })
+
+  it('builds LXNS OAuth authorize URL with urn:ietf:wg:oauth:2.0:oob when redirectUri is omitted', () => {
+    const fetcher = new Fetcher(
+      {} as any,
+      new DivingFishProvider(),
+      new LXNSProvider(),
+      new WechatProvider(),
+      { ...baseConfig, lxnsClientId: 'lx-cid' },
+      createMockCtx()
+    )
+    const url = fetcher.getLxnsAuthorizeUrl('state-1')
+    expect(url).toContain('https://maimai.lxns.net/oauth/authorize?')
+    expect(url).toContain('client_id=lx-cid')
+    expect(url).toContain('redirect_uri=urn%3Aietf%3Awg%3Aoauth%3A2.0%3Aoob')
+    expect(url).toContain('state=state-1')
   })
 })

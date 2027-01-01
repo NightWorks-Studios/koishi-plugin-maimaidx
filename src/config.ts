@@ -34,7 +34,7 @@ export const Config: Schema<Config> = Schema.intersect([
     dfToken: Schema.string().role('secret').description('水鱼旧版 Developer-Token（已逐步下线，仅作兼容保留，推荐使用下方 OAuth 2.0）'),
     dfClientId: Schema.string().description('水鱼 OAuth 2.0 Client ID（用于设备码授权与 on-behalf-of 换取用户 Token）'),
     dfClientSecret: Schema.string().role('secret').description('水鱼 OAuth 2.0 Client Secret（保密客户端用于 on-behalf-of 自动换取 Token）'),
-    dfOAuthScope: Schema.string().default('prober:read:records prober:read:profile').description('水鱼 OAuth 2.0 申请权限范围 (scope)'),
+    dfOAuthScope: Schema.string().default('prober.records.read').description('水鱼 OAuth 2.0 申请权限范围 (scope)，如 prober.records.read'),
     lxnsToken: Schema.string().role('secret').description('落雪开发者 Token (LXNS Developer API，用于按 QQ/好友码查询)'),
     lxnsClientId: Schema.string().description('落雪 OAuth 2.0 Client ID（可选，用于用户授权绑定）'),
     lxnsClientSecret: Schema.string().role('secret').description('落雪 OAuth 2.0 Client Secret（可选）'),

@@ -24,7 +24,10 @@ export function renderHelpHtml(renderer: Renderer): string {
       color: '#ec407a',
       items: [
         ['b50 [QQ|@提及|用户名]', '查询 Best 50 成绩图（兼容水鱼 / 落雪）'],
-        ['ap50 / fc50 / dx50 / 达成率50', '按 AP / FC / DX星级 / 达成率筛选的分表 B50'],
+        ['ap50 / ap+50 / fc50 / dx50 / 达成率50', '按 AP / AP+ / FC / DX星级 / 达成率筛选的分表 B50'],
+        ['拟合b50 / 全曲b50 / 寸b50 / 锁血b50', '拟合定数、无版本限制、寸止(99.5~100.5%)、锁血趣味 B50'],
+        ['白b50 / 紫b50 / 红b50', '仅含 Re:MASTER / MASTER / EXPERT 单难度的 B50'],
+        ['热力图 / 趋势图 [QQ|@提及]', '落雪近 26 周出勤热力图、Rating 成长曲线与近期游玩'],
         ['底力分析 [QQ|@提及|用户名]', '分析 B50 定数分布、评级占比与推分地板线'],
         ['minfo <ID|曲名|别名>', '查询单曲个人各难度成绩与 DX 分数'],
         ['ginfo [绿黄红紫白]<曲目>', '查询单曲全服游玩次数、拟合定数与平均达成率'],
@@ -164,7 +167,7 @@ export function renderHelpHtml(renderer: Renderer): string {
   <div class="header">
     <div>
       <div class="title">maimai DX 指令帮助手册</div>
-      <div class="subtitle">koishi-plugin-maimaidx · 基于 maimai.js v2.0（支持水鱼 / 落雪 OAuth 2.0 双源）</div>
+      <div class="subtitle">koishi-plugin-maimaidx · 基于 maimai.js v2.1（支持水鱼 / 落雪 OAuth 2.0 双源）</div>
     </div>
     <div class="badge">Koishi Plugin</div>
   </div>

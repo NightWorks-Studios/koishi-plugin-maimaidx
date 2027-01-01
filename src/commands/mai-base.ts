@@ -22,7 +22,7 @@ export function applyBaseCommands(ctx: Context, config: Config, client: MaimaiCl
   ctx.command('maimaidx.repo', '显示项目地址')
     .alias('项目地址maimaidx', '项目地址maimaiDX')
     .action(() => {
-      return '项目地址：https://github.com/NightWorks-Studios/koishi-plugin-maimaidx\n底层 SDK：https://github.com/NightWorks-Studios/maimai.js (v2.0)\n参考实现：https://github.com/ZhiheZier/astrbot_plugin_maimaidx'
+      return '项目地址：https://github.com/NightWorks-Studios/koishi-plugin-maimaidx\n底层 SDK：https://github.com/NightWorks-Studios/maimai.js (v2.1)\n参考实现：https://github.com/ZhiheZier/astrbot_plugin_maimaidx'
     })
 
   // 更新数据
@@ -104,6 +104,16 @@ export function applyBaseCommands(ctx: Context, config: Config, client: MaimaiCl
         if (trimmed.toLowerCase().startsWith('token:')) {
           const importToken = trimmed.slice(6).trim()
           if (!importToken) return '请提供有效的水鱼导入 Token。'
+          let validatedUser = ''
+          try {
+            const check = await fetcher.df.validate_token(
+              new PlayerIdentifier({ credentials: importToken }),
+              client
+            )
+            validatedUser = check?.username || ''
+          } catch (e: unknown) {
+            return `水鱼导入 Token 校验失败：${formatMaimaiError(e)}`
+          }
           await ctx.database.upsert('maimaidx_bind', [{
             id: bindId,
             source: 'diving_fish',
@@ -114,7 +124,9 @@ export function applyBaseCommands(ctx: Context, config: Config, client: MaimaiCl
             tokenExpiresAt: 0,
             dfSubject: '',
           }])
-          return '已成功绑定水鱼导入 Token（import_token 模式）。'
+          return validatedUser
+            ? `已成功绑定水鱼导入 Token（对应账号：${validatedUser}）。`
+            : '已成功绑定水鱼导入 Token（import_token 模式）。'
         }
         await ctx.database.upsert('maimaidx_bind', [{
           id: bindId,
@@ -135,7 +147,7 @@ export function applyBaseCommands(ctx: Context, config: Config, client: MaimaiCl
       }
 
       try {
-        const device = await fetcher.startDivingFishDeviceAuth()
+        const device = await fetcher.startDivingFishDeviceAuth(bindId)
         const authLink = device.verification_uri_complete || device.verification_uri
         await session.send(
           `请在浏览器打开以下链接完成水鱼 OAuth 2.0 授权：\n${authLink}\n授权码：${device.user_code}\n（有效期约 ${Math.floor(device.expires_in / 60)} 分钟，授权完成后将自动保存）`
